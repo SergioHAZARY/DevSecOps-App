@@ -1282,6 +1282,25 @@ export const modules: Module[] = [
           l("purple-team", "Purple team : rejouer les attaques du module", "Purple team: replaying the module's attacks"),
         ],
       ),
+      course(
+        "8.11",
+        "pentest-labs",
+        "advanced",
+        ["Travaux pratiques : labos guidés", "Hands-on Labs: Guided Practicals"],
+        [
+          "Des TP complets en laboratoire isolé et autorisé : force brute, malwares, IDS/IPS, métriques de détection, boîte à outils et cryptographie — avec exercices et corrigés.",
+          "Full practicals in an isolated, authorised lab: brute force, malware, IDS/IPS, detection metrics, the toolbox and cryptography — with exercises and solutions.",
+        ],
+        ["TP", "Lab", "Hydra", "Blue Team"],
+        [
+          l("brute-force-lab", "Force brute : Hydra, Medusa, Patator (labo)", "Brute force: Hydra, Medusa, Patator (lab)"),
+          l("malware-anatomy", "Anatomie des malwares : dropper, loader, payload, persistance", "Malware anatomy: dropper, loader, payload, persistence"),
+          l("ids-ips", "IDS et IPS en pratique", "IDS and IPS in practice"),
+          l("detection-metrics", "Mesurer une détection : la matrice de confusion", "Measuring detection: the confusion matrix"),
+          l("pentest-toolbox", "La boîte à outils de cybersécurité", "The cybersecurity toolbox"),
+          l("caesar-cryptography", "Introduction à la cryptographie : le chiffre de César", "Introduction to cryptography: the Caesar cipher"),
+        ],
+      ),
     ],
   },
 ];
