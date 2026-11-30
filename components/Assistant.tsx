@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, ExternalLink, Loader2, Send, Settings, Sparkles } from "lucide-react";
+import { ArrowRight, ExternalLink, Loader2, Send, Settings, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogTitle, DialogTrigger, SheetContent } from "@/components/ui/dialog";
 import { ask, rankDocs, type AssistantAnswer, type AssistantDoc } from "@/lib/assistant";
@@ -56,7 +56,7 @@ interface Message {
   sources?: AssistantAnswer["sources"];
 }
 
-const LS = { key: "assistant.apiKey", model: "assistant.model", web: "assistant.web" };
+const LS = { key: "assistant.apiKey", model: "assistant.model", web: "assistant.web", history: "assistant.history" };
 
 function loadSettings(): LlmSettings {
   try {
@@ -85,9 +85,34 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [settings, setSettings] = React.useState<LlmSettings>({ apiKey: "", model: DEFAULT_MODEL, webSearch: true });
   const [showSettings, setShowSettings] = React.useState(false);
+  const [hydrated, setHydrated] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => setSettings(loadSettings()), []);
+
+  // Load the saved conversation once (it is conserved across reloads, offline too).
+  React.useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LS.history);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setMessages(parsed as Message[]);
+      }
+    } catch {
+      /* storage unavailable */
+    }
+    setHydrated(true);
+  }, []);
+
+  // Persist the conversation whenever it changes (skip transient "pending" rows).
+  React.useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(LS.history, JSON.stringify(messages.filter((m) => !m.pending).slice(-80)));
+    } catch {
+      /* quota / unavailable */
+    }
+  }, [messages, hydrated]);
 
   React.useEffect(() => {
     if (!open || docs !== null) return;
@@ -135,7 +160,11 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
       setMessages((m) => [...m, { role: "assistant", pending: true, exact: compute?.answer, steps: compute?.steps, sources: offline.sources }]);
       try {
         const ranked = rankDocs(q, docs);
-        const aiText = await askLlm(q, ranked, settings, locale);
+        // prior turns (this submit's user message is not yet in `messages`) give the AI memory
+        const history = messages
+          .filter((m): m is Message & { text: string } => typeof m.text === "string" && m.text.trim().length > 0)
+          .map((m) => ({ role: m.role, text: m.text }));
+        const aiText = await askLlm(q, ranked, settings, locale, history);
         setMessages((m) => replaceLast(m, { role: "assistant", exact: compute?.answer, steps: compute?.steps, text: aiText, sources: offline.sources }));
       } catch {
         setMessages((m) =>
@@ -190,15 +219,28 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
               {settings.apiKey ? t.online : t.subtitle}
             </DialogDescription>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowSettings((s) => !s)}
-            aria-label={t.settings}
-            aria-pressed={showSettings}
-            className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <Settings className="size-4" aria-hidden="true" />
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMessages([])}
+                aria-label={t.clear}
+                title={t.clear}
+                className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSettings((s) => !s)}
+              aria-label={t.settings}
+              aria-pressed={showSettings}
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <Settings className="size-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {showSettings ? (

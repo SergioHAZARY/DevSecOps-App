@@ -45,18 +45,32 @@ function contextBlock(docs: AssistantDoc[]): string {
  * Throws an Error (with a readable message) on failure so the caller can fall
  * back to the offline retrieval answer.
  */
+export interface ChatTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
 export async function askLlm(
   question: string,
   docs: AssistantDoc[],
   settings: LlmSettings,
   locale: string,
+  history: ChatTurn[] = [],
   signal?: AbortSignal,
 ): Promise<string> {
+  // Prior turns give the model conversational memory; the course excerpts are
+  // attached to the current question only. Keep the last few turns to bound tokens.
+  const priorTurns = history
+    .filter((turn) => turn.text && turn.text.trim().length > 0)
+    .slice(-12)
+    .map((turn) => ({ role: turn.role, content: turn.text }));
+
   const body: Record<string, unknown> = {
     model: settings.model || DEFAULT_MODEL,
     max_tokens: 1024,
     system: systemPrompt(locale),
     messages: [
+      ...priorTurns,
       {
         role: "user",
         content: `Course excerpts:\n${contextBlock(docs)}\n\n---\nQuestion: ${question}`,
