@@ -178,6 +178,9 @@ const fr = {
     getKey: "Obtenir une clé",
     offlineBanner: "Mode hors-ligne : réponses tirées des cours. Pour des réponses exactes rédigées et la recherche web, active l'IA en ligne.",
     enable: "Activer",
+    provider: "Fournisseur d'IA",
+    providerAnthropic: "Anthropic (Claude)",
+    providerGemini: "Google (Gemini)",
   },
   code: {
     copy: "Copier",
@@ -514,6 +517,9 @@ const en: Dictionary = {
     getKey: "Get a key",
     offlineBanner: "Offline mode: answers from the courses. For exact written answers and web search, enable online AI.",
     enable: "Enable",
+    provider: "AI provider",
+    providerAnthropic: "Anthropic (Claude)",
+    providerGemini: "Google (Gemini)",
   },
   code: {
     copy: "Copy",

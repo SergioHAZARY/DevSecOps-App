@@ -1,24 +1,37 @@
 // Optional online "AI" layer for the assistant.
-// When the user has saved their OWN Anthropic API key and the device is online,
-// the assistant can call the Anthropic Messages API directly from the browser
-// (anthropic-dangerous-direct-browser-access) to (a) answer the question
-// exactly and directly, grounded in the retrieved course excerpts, and
-// (b) use the built-in web_search tool for questions outside the courses.
+// When the user has saved their OWN API key (Anthropic Claude or Google Gemini)
+// and the device is online, the assistant can call that provider directly from
+// the browser to (a) answer the question exactly and directly, grounded in the
+// retrieved course excerpts, and (b) use a web-search / grounding tool for
+// questions outside the courses.
 //
 // The key is the user's own, stored only in their browser (localStorage) and
-// sent only to Anthropic's official endpoint. No key is ever bundled.
+// sent only to the provider's official endpoint. No key is ever bundled.
 
 import type { AssistantDoc } from "@/lib/assistant";
 
+export type Provider = "anthropic" | "gemini";
+
 export interface LlmSettings {
+  provider: Provider;
   apiKey: string;
   model: string;
   webSearch: boolean;
 }
 
-export const DEFAULT_MODEL = "claude-3-5-haiku-latest";
+export const DEFAULT_MODELS: Record<Provider, string> = {
+  anthropic: "claude-3-5-haiku-latest",
+  gemini: "gemini-2.0-flash",
+};
 
-const ENDPOINT = "https://api.anthropic.com/v1/messages";
+export function defaultModel(provider: Provider): string {
+  return DEFAULT_MODELS[provider];
+}
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  text: string;
+}
 
 function systemPrompt(locale: string): string {
   const lang = locale === "fr" ? "French" : "English";
@@ -26,12 +39,11 @@ function systemPrompt(locale: string): string {
     `You are the study assistant of a DevSecOps learning site. Answer in ${lang}.`,
     "Answer the question DIRECTLY and EXACTLY first, in a few clear sentences (or a short computation/code block when relevant).",
     "The course excerpts provided below are your primary source: prefer them when they cover the question, and stay accurate to them.",
-    "If the question is NOT covered by the excerpts, you may use web_search to find the exact answer, then answer from what you find.",
+    "If the question is NOT covered by the excerpts, you may use web search to find the exact answer, then answer from what you find.",
     "Be concise and practical. Do not invent lesson names or links; the app shows the sources separately.",
   ].join(" ");
 }
 
-/** Build the course-excerpt context block from the top retrieved docs. */
 function contextBlock(docs: AssistantDoc[]): string {
   if (docs.length === 0) return "No course excerpt matched this question.";
   return docs
@@ -40,16 +52,18 @@ function contextBlock(docs: AssistantDoc[]): string {
     .join("\n\n");
 }
 
-/**
- * Ask the Anthropic API. Returns the answer text.
- * Throws an Error (with a readable message) on failure so the caller can fall
- * back to the offline retrieval answer.
- */
-export interface ChatTurn {
-  role: "user" | "assistant";
-  text: string;
+function recentTurns(history: ChatTurn[]): ChatTurn[] {
+  return history.filter((t) => t.text && t.text.trim().length > 0).slice(-12);
 }
 
+function userBlock(question: string, docs: AssistantDoc[]): string {
+  return `Course excerpts:\n${contextBlock(docs)}\n\n---\nQuestion: ${question}`;
+}
+
+/**
+ * Ask the configured provider. Returns the answer text, or throws a readable
+ * Error so the caller can fall back to the offline retrieval answer.
+ */
 export async function askLlm(
   question: string,
   docs: AssistantDoc[],
@@ -58,30 +72,33 @@ export async function askLlm(
   history: ChatTurn[] = [],
   signal?: AbortSignal,
 ): Promise<string> {
-  // Prior turns give the model conversational memory; the course excerpts are
-  // attached to the current question only. Keep the last few turns to bound tokens.
-  const priorTurns = history
-    .filter((turn) => turn.text && turn.text.trim().length > 0)
-    .slice(-12)
-    .map((turn) => ({ role: turn.role, content: turn.text }));
+  return settings.provider === "gemini"
+    ? askGemini(question, docs, settings, locale, history, signal)
+    : askAnthropic(question, docs, settings, locale, history, signal);
+}
 
+async function askAnthropic(
+  question: string,
+  docs: AssistantDoc[],
+  settings: LlmSettings,
+  locale: string,
+  history: ChatTurn[],
+  signal?: AbortSignal,
+): Promise<string> {
   const body: Record<string, unknown> = {
-    model: settings.model || DEFAULT_MODEL,
+    model: settings.model || DEFAULT_MODELS.anthropic,
     max_tokens: 1024,
     system: systemPrompt(locale),
     messages: [
-      ...priorTurns,
-      {
-        role: "user",
-        content: `Course excerpts:\n${contextBlock(docs)}\n\n---\nQuestion: ${question}`,
-      },
+      ...recentTurns(history).map((t) => ({ role: t.role, content: t.text })),
+      { role: "user", content: userBlock(question, docs) },
     ],
   };
   if (settings.webSearch) {
     body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
   }
 
-  const res = await fetch(ENDPOINT, {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -92,18 +109,7 @@ export async function askLlm(
     body: JSON.stringify(body),
     signal,
   });
-
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
-    try {
-      const err = await res.json();
-      detail = err?.error?.message ?? detail;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(detail);
-  }
-
+  if (!res.ok) throw new Error(await errorMessage(res));
   const data = await res.json();
   const text = Array.isArray(data?.content)
     ? data.content
@@ -114,4 +120,57 @@ export async function askLlm(
     : "";
   if (!text) throw new Error("Empty response");
   return text;
+}
+
+async function askGemini(
+  question: string,
+  docs: AssistantDoc[],
+  settings: LlmSettings,
+  locale: string,
+  history: ChatTurn[],
+  signal?: AbortSignal,
+): Promise<string> {
+  const model = settings.model || DEFAULT_MODELS.gemini;
+  const body: Record<string, unknown> = {
+    system_instruction: { parts: [{ text: systemPrompt(locale) }] },
+    contents: [
+      // Gemini uses the role "model" for the assistant's past turns.
+      ...recentTurns(history).map((t) => ({
+        role: t.role === "assistant" ? "model" : "user",
+        parts: [{ text: t.text }],
+      })),
+      { role: "user", parts: [{ text: userBlock(question, docs) }] },
+    ],
+  };
+  if (settings.webSearch) {
+    body.tools = [{ google_search: {} }];
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  const data = await res.json();
+  const parts = data?.candidates?.[0]?.content?.parts;
+  const text = Array.isArray(parts)
+    ? parts
+        .map((p: { text?: string }) => p.text ?? "")
+        .join("")
+        .trim()
+    : "";
+  if (!text) throw new Error("Empty response");
+  return text;
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  try {
+    const err = await res.json();
+    return err?.error?.message ?? `HTTP ${res.status}`;
+  } catch {
+    return `HTTP ${res.status}`;
+  }
 }

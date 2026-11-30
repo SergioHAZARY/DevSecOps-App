@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogTitle, DialogTrigger, SheetContent } from "@/components/ui/dialog";
 import { ask, rankDocs, type AssistantAnswer, type AssistantDoc } from "@/lib/assistant";
 import { computeAnswer } from "@/lib/answerers";
-import { askLlm, DEFAULT_MODEL, type LlmSettings } from "@/lib/llm";
+import { askLlm, defaultModel, type LlmSettings, type Provider } from "@/lib/llm";
 import { localePath } from "@/lib/i18n";
 import { asset } from "@/lib/site";
 import type { Locale } from "@/lib/types";
@@ -45,6 +45,9 @@ export interface AssistantStrings {
   getKey: string;
   offlineBanner: string;
   enable: string;
+  provider: string;
+  providerAnthropic: string;
+  providerGemini: string;
 }
 
 interface Message {
@@ -58,17 +61,25 @@ interface Message {
   sources?: AssistantAnswer["sources"];
 }
 
-const LS = { key: "assistant.apiKey", model: "assistant.model", web: "assistant.web", history: "assistant.history" };
+const LS = {
+  key: "assistant.apiKey",
+  model: "assistant.model",
+  web: "assistant.web",
+  history: "assistant.history",
+  provider: "assistant.provider",
+};
 
 function loadSettings(): LlmSettings {
   try {
+    const provider = (localStorage.getItem(LS.provider) as Provider) || "anthropic";
     return {
+      provider,
       apiKey: localStorage.getItem(LS.key) ?? "",
-      model: localStorage.getItem(LS.model) || DEFAULT_MODEL,
+      model: localStorage.getItem(LS.model) || defaultModel(provider),
       webSearch: localStorage.getItem(LS.web) !== "0",
     };
   } catch {
-    return { apiKey: "", model: DEFAULT_MODEL, webSearch: true };
+    return { provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true };
   }
 }
 
@@ -85,7 +96,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   const [docs, setDocs] = React.useState<AssistantDoc[] | null>(null);
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
-  const [settings, setSettings] = React.useState<LlmSettings>({ apiKey: "", model: DEFAULT_MODEL, webSearch: true });
+  const [settings, setSettings] = React.useState<LlmSettings>({ provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true });
   const [showSettings, setShowSettings] = React.useState(false);
   const [hydrated, setHydrated] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -135,9 +146,10 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   const saveSettings = (s: LlmSettings) => {
     setSettings(s);
     try {
+      localStorage.setItem(LS.provider, s.provider);
       if (s.apiKey) localStorage.setItem(LS.key, s.apiKey);
       else localStorage.removeItem(LS.key);
-      localStorage.setItem(LS.model, s.model || DEFAULT_MODEL);
+      localStorage.setItem(LS.model, s.model || defaultModel(s.provider));
       localStorage.setItem(LS.web, s.webSearch ? "1" : "0");
     } catch {
       /* storage unavailable */
@@ -388,9 +400,12 @@ function SettingsPanel({
   onSave: (s: LlmSettings) => void;
   onClose: () => void;
 }) {
+  const [provider, setProvider] = React.useState<Provider>(settings.provider);
   const [apiKey, setApiKey] = React.useState(settings.apiKey);
   const [model, setModel] = React.useState(settings.model);
   const [webSearch, setWebSearch] = React.useState(settings.webSearch);
+
+  const keyUrl = provider === "gemini" ? "https://aistudio.google.com/apikey" : "https://console.anthropic.com/settings/keys";
 
   return (
     <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm">
@@ -400,12 +415,29 @@ function SettingsPanel({
       </div>
 
       <label className="block">
+        <span className="text-xs font-medium">{t.provider}</span>
+        <select
+          value={provider}
+          onChange={(e) => {
+            const p = e.target.value as Provider;
+            // move the model field to the new provider's default unless it was customised
+            if (!model.trim() || model === defaultModel(provider)) setModel(defaultModel(p));
+            setProvider(p);
+          }}
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <option value="anthropic">{t.providerAnthropic}</option>
+          <option value="gemini">{t.providerGemini}</option>
+        </select>
+      </label>
+
+      <label className="block">
         <span className="text-xs font-medium">{t.apiKeyLabel}</span>
         <input
           type="password"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          placeholder={t.apiKeyPlaceholder}
+          placeholder={provider === "gemini" ? "AIza…" : t.apiKeyPlaceholder}
           autoComplete="off"
           className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus-visible:ring-2 focus-visible:ring-ring"
         />
@@ -416,7 +448,7 @@ function SettingsPanel({
         <input
           value={model}
           onChange={(e) => setModel(e.target.value)}
-          placeholder={DEFAULT_MODEL}
+          placeholder={defaultModel(provider)}
           className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
@@ -426,12 +458,7 @@ function SettingsPanel({
         <span className="text-xs font-medium">{t.webSearchLabel}</span>
       </label>
 
-      <a
-        href="https://console.anthropic.com/settings/keys"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-      >
+      <a href={keyUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
         {t.getKey}
         <ExternalLink className="size-3" aria-hidden="true" />
       </a>
@@ -441,7 +468,7 @@ function SettingsPanel({
           type="button"
           size="sm"
           onClick={() => {
-            onSave({ apiKey: apiKey.trim(), model: model.trim() || DEFAULT_MODEL, webSearch });
+            onSave({ provider, apiKey: apiKey.trim(), model: model.trim() || defaultModel(provider), webSearch });
             onClose();
           }}
         >
@@ -454,7 +481,7 @@ function SettingsPanel({
             variant="outline"
             onClick={() => {
               setApiKey("");
-              onSave({ apiKey: "", model: model.trim() || DEFAULT_MODEL, webSearch });
+              onSave({ provider, apiKey: "", model: model.trim() || defaultModel(provider), webSearch });
             }}
           >
             {t.remove}
