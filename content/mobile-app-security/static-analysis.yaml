@@ -1,0 +1,383 @@
+description:
+  fr: "Décompiler sa propre application avec jadx et apktool pour y traquer les secrets codés en dur, les URL et les drapeaux dangereux — et comprendre pourquoi un secret embarqué n'est jamais secret."
+  en: "Decompiling your own app with jadx and apktool to hunt hard-coded secrets, URLs and dangerous flags — and understanding why an embedded secret is never secret."
+duration: 25
+
+intro:
+  fr: |
+    Dans la leçon précédente, vous avez ouvert l'APK et lu son manifeste. Place à l'**analyse statique** :
+    examiner le code **sans l'exécuter**. Un attaquant télécharge l'appli depuis le store, la décompile, et
+    lit tranquillement chez lui tout ce que le développeur y a laissé — clés d'API, adresses de serveurs,
+    mots de passe de test.
+
+    L'analogie : livrer une appli compilée, c'est comme distribuer un gâteau. Le client ne voit pas la
+    recette… sauf qu'ici la « recette » (le code) se reconstitue presque entièrement. **Tout ce qui est dans
+    l'appli est lisible.** Un secret codé en dur n'est pas caché, il est seulement *un peu plus loin*.
+
+    **Rappel d'autorisation** : vous ne décompilez que **votre propre APK de debug** ou une application
+    volontairement vulnérable installée dans **votre émulateur**. Décompiler l'appli d'autrui peut violer ses
+    conditions d'utilisation et la loi. Ici, vous apprenez à trouver vos propres fuites avant qu'un attaquant
+    ne le fasse — avec des valeurs factices comme `AKIAIOSFODNN7EXAMPLE` et `example.com`.
+  en: |
+    In the previous lesson you opened the APK and read its manifest. Now for **static analysis**: examining
+    the code **without running it**. An attacker downloads the app from the store, decompiles it, and quietly
+    reads at home everything the developer left inside — API keys, server addresses, test passwords.
+
+    The analogy: shipping a compiled app is like handing out a cake. The customer does not see the recipe…
+    except that here the "recipe" (the code) can be rebuilt almost entirely. **Anything inside the app is
+    readable.** A hard-coded secret is not hidden, it is merely *a little further away*.
+
+    **Authorisation reminder**: you only decompile **your own debug APK** or an intentionally vulnerable app
+    installed in **your own emulator**. Decompiling someone else's app may breach its terms of service and the
+    law. Here you learn to find your own leaks before an attacker does — using fake values such as
+    `AKIAIOSFODNN7EXAMPLE` and `example.com`.
+
+sections:
+  - heading:
+      fr: "Décompiler sa propre appli"
+      en: "Decompiling your own app"
+    body:
+      fr: |
+        Deux outils complémentaires reconstituent le code d'une APK que vous possédez.
+
+        | Outil | Ce qu'il produit | Usage typique |
+        |---|---|---|
+        | **jadx** | Pseudo-**Java** lisible depuis le `.dex` | Lire la logique, chercher des secrets |
+        | **apktool** | **smali** (assembleur Dalvik) + ressources | Modifier puis recompiler, lire le manifeste |
+
+        **jadx** est le plus confortable pour l'analyse : il transforme le bytecode Dalvik en Java quasi
+        original. `jadx-gui` ouvre l'appli dans une interface où l'on navigue dans les classes et où l'on
+        **recherche du texte** dans tout le code d'un coup. **apktool** descend plus bas, au niveau smali :
+        indispensable quand on veut *modifier* l'appli (ajouter une trace, contourner un test) puis la
+        reconstruire.
+
+        La décompilation n'est jamais parfaite : noms de variables perdus, code obfusqué parfois illisible.
+        Mais les **chaînes de caractères** — clés, URL, messages — survivent presque toujours. C'est là que se
+        trouvent la plupart des fuites.
+      en: |
+        Two complementary tools rebuild the code of an APK you own.
+
+        | Tool | What it produces | Typical use |
+        |---|---|---|
+        | **jadx** | Readable pseudo-**Java** from the `.dex` | Read logic, search for secrets |
+        | **apktool** | **smali** (Dalvik assembly) + resources | Modify then recompile, read the manifest |
+
+        **jadx** is the most comfortable for analysis: it turns Dalvik bytecode back into near-original Java.
+        `jadx-gui` opens the app in an interface where you browse classes and **search text** across the whole
+        codebase at once. **apktool** goes lower, to the smali level: essential when you want to *modify* the
+        app (add a log, bypass a check) and rebuild it.
+
+        Decompilation is never perfect: variable names are lost, obfuscated code is sometimes unreadable. But
+        the **string literals** — keys, URLs, messages — almost always survive. That is where most leaks are.
+  - heading:
+      fr: "Secrets en dur et drapeaux dangereux"
+      en: "Hard-coded secrets and dangerous flags"
+    body:
+      fr: |
+        Une fois le code reconstitué, on cherche systématiquement :
+
+        - **Secrets codés en dur** : clés d'API (`AKIA…`), jetons, mots de passe, clés de chiffrement écrits
+          directement dans le code ou dans `res/values/strings.xml`.
+        - **URL et points d'accès** : adresses de serveurs, souvent en `http://` (non chiffré) ou des
+          environnements de test oubliés.
+        - **Drapeaux du manifeste** : `android:debuggable="true"` (débogage possible en production),
+          `android:allowBackup="true"` (les données sortent via `adb backup`), et surtout le **trafic en
+          clair** autorisé.
+
+        La règle fondamentale : **un secret dans le client n'est pas un secret**. Quel que soit l'obfuscateur,
+        la clé finit par être utilisée par le code, donc visible à l'exécution. La seule défense correcte est
+        de **garder le secret côté serveur** : l'appli s'authentifie, le serveur détient la clé et effectue
+        l'appel sensible. Pour le trafic, on interdit le clair via un `network_security_config.xml` et
+        `cleartextTrafficPermitted="false"`, et l'on force HTTPS partout.
+      en: |
+        Once the code is rebuilt, you systematically look for:
+
+        - **Hard-coded secrets**: API keys (`AKIA…`), tokens, passwords, encryption keys written straight into
+          the code or into `res/values/strings.xml`.
+        - **URLs and endpoints**: server addresses, often in `http://` (unencrypted) or forgotten test
+          environments.
+        - **Manifest flags**: `android:debuggable="true"` (debuggable in production), `android:allowBackup="true"`
+          (data can be pulled via `adb backup`), and above all permitted **cleartext traffic**.
+
+        The fundamental rule: **a secret in the client is not a secret**. Whatever the obfuscator, the key is
+        eventually used by the code, so it is visible at runtime. The only correct defence is to **keep the
+        secret server-side**: the app authenticates, the server holds the key and makes the sensitive call.
+        For traffic, forbid cleartext via a `network_security_config.xml` with `cleartextTrafficPermitted="false"`,
+        and enforce HTTPS everywhere.
+
+examples:
+  - title:
+      fr: "Décompiler son APK en Java avec jadx"
+      en: "Decompiling your APK to Java with jadx"
+    file: decompile_jadx.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # jadx turns the .dex bytecode of YOUR OWN debug APK back into readable Java.
+      # Install from https://github.com/skylot/jadx then run it on your app only.
+
+      # Export all decompiled sources + resources into a clean folder.
+      jadx -d jadx_out app-debug.apk
+
+      # The GUI is handy to search text across the whole app interactively:
+      # jadx-gui app-debug.apk   (then use "Text search" for api_key, http://, password...)
+    output: |
+      INFO  - loading ...
+      INFO  - processing ...
+      INFO  - done
+      # jadx_out/sources/com/example/...  <- readable Java
+      # jadx_out/resources/res/values/strings.xml  <- string resources
+    note:
+      fr: "`jadx` reconstitue du Java quasi original depuis le `.dex`. La sortie `sources/` et `resources/` est prête à être fouillée (exemple suivant) pour y chercher des secrets."
+      en: "`jadx` rebuilds near-original Java from the `.dex`. The `sources/` and `resources/` output is ready to be searched (next example) for secrets."
+
+  - title:
+      fr: "Chercher secrets et URL dans le code décompilé"
+      en: "Grepping secrets and URLs in decompiled code"
+    file: find_secrets.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # Static analysis is mostly pattern hunting over the decompiled sources.
+      # Run these in the jadx output of YOUR OWN app.
+
+      # Cleartext endpoints (http:// instead of https://).
+      grep -rnE 'http://[a-zA-Z0-9.-]+' jadx_out/sources/
+
+      # AWS-style access keys and generic "key/secret/token/password" assignments.
+      grep -rnE 'AKIA[0-9A-Z]{16}' jadx_out/
+      grep -rniE '(api[_-]?key|secret|token|password)\s*=\s*"' jadx_out/
+
+      # Secrets also hide in string resources, not only in code.
+      grep -rniE '(api|secret|token)' jadx_out/resources/res/values/strings.xml
+    output: |
+      jadx_out/sources/com/example/net/Api.java:12:  http://api.example.com/v1
+      jadx_out/sources/com/example/net/Api.java:14:  String API_KEY = "AKIAIOSFODNN7EXAMPLE";
+    note:
+      fr: "Quelques `grep` suffisent à révéler l'essentiel : une URL en clair et une clé d'API codée en dur. C'est exactement la méthode d'un attaquant — à vous de la mener en premier."
+      en: "A few `grep`s reveal the essentials: a cleartext URL and a hard-coded API key. This is exactly an attacker's method — do it first yourself."
+
+  - title:
+      fr: "Clé d'API et URL en clair codées en dur"
+      en: "Hard-coded API key and cleartext URL"
+    file: Api.java
+    lang: java
+    kind: vulnerable
+    code: |
+      // VULNERABLE: the secret is shipped INSIDE the app. jadx recovers it in seconds,
+      // and the endpoint is plain http://, so the traffic is readable on any network.
+      public class Api {
+          // A client-side secret is not a secret: it is used at runtime, hence visible.
+          static final String API_KEY = "AKIAIOSFODNN7EXAMPLE";
+          static final String BASE_URL = "http://api.example.com/v1";
+
+          String buildAuthHeader() {
+              // Anyone decompiling the APK can extract this key and impersonate the app.
+              return "Authorization: ApiKey " + API_KEY;
+          }
+      }
+    note:
+      fr: "La clé `AKIAIOSFODNN7EXAMPLE` (factice) et l'URL `http://` sont extraites en quelques secondes par jadx. Un secret embarqué est public ; le `http://` expose en plus tout le trafic."
+      en: "The (fake) `AKIAIOSFODNN7EXAMPLE` key and the `http://` URL are extracted by jadx in seconds. An embedded secret is public; the `http://` also exposes all traffic."
+
+  - title:
+      fr: "Trafic en clair autorisé (configuration dangereuse)"
+      en: "Cleartext traffic allowed (dangerous config)"
+    file: network_security_config.xml
+    lang: xml
+    kind: vulnerable
+    code: |
+      <!-- VULNERABLE: cleartextTrafficPermitted="true" lets the app talk over plain -->
+      <!-- HTTP. Any network attacker can read and modify the traffic (no TLS). -->
+      <network-security-config>
+          <base-config cleartextTrafficPermitted="true">
+              <trust-anchors>
+                  <certificates src="system" />
+                  <!-- Trusting user-added CAs in production eases interception too. -->
+                  <certificates src="user" />
+              </trust-anchors>
+          </base-config>
+      </network-security-config>
+    note:
+      fr: "`cleartextTrafficPermitted=\"true\"` autorise le HTTP non chiffré, et faire confiance aux CA `user` facilite l'interception. Deux réglages à bannir en production."
+      en: "`cleartextTrafficPermitted=\"true\"` allows unencrypted HTTP, and trusting `user` CAs eases interception. Two settings to ban in production."
+
+  - title:
+      fr: "Interdire le clair et épingler le domaine"
+      en: "Forbidding cleartext and pinning the domain"
+    file: network_security_config.xml
+    lang: xml
+    kind: secure
+    code: |
+      <!-- SECURE: cleartext is banned app-wide, only system CAs are trusted, and -->
+      <!-- the API domain enforces HTTPS. The secret stays SERVER-SIDE (not shown -->
+      <!-- here): the app authenticates and the server holds the real API key. -->
+      <network-security-config>
+          <base-config cleartextTrafficPermitted="false">
+              <trust-anchors>
+                  <certificates src="system" />
+              </trust-anchors>
+          </base-config>
+          <domain-config cleartextTrafficPermitted="false">
+              <domain includeSubdomains="true">api.example.com</domain>
+          </domain-config>
+      </network-security-config>
+    note:
+      fr: "`cleartextTrafficPermitted=\"false\"` force HTTPS, et seules les CA système sont acceptées. Le secret, lui, n'est plus dans l'appli : il reste sur le serveur, seule place où il est vraiment protégé."
+      en: "`cleartextTrafficPermitted=\"false\"` enforces HTTPS, and only system CAs are accepted. The secret is no longer in the app: it stays on the server, the only place it is truly protected."
+
+mistake:
+  fr: |
+    **Croire qu'un secret codé en dur est « protégé » par l'obfuscation.**
+
+    L'obfuscation (renommer les classes, brouiller le flux) ralentit la lecture, mais ne cache pas une valeur
+    que le code doit **utiliser** : à un moment la clé est en clair en mémoire, et une simple recherche de
+    chaînes la retrouve souvent dans l'APK. Déplacer la clé dans `strings.xml`, l'encoder en Base64 ou la
+    découper ne change rien : tout est reconstituable. La seule vraie protection est de **ne pas l'embarquer**
+    et de garder l'opération sensible côté serveur.
+  en: |
+    **Thinking a hard-coded secret is "protected" by obfuscation.**
+
+    Obfuscation (renaming classes, scrambling flow) slows reading, but it does not hide a value the code must
+    **use**: at some point the key is in cleartext in memory, and a simple string search often finds it in the
+    APK anyway. Moving the key into `strings.xml`, Base64-encoding it or splitting it changes nothing:
+    everything is recoverable. The only real protection is to **not embed it** and keep the sensitive
+    operation server-side.
+
+bestPractice:
+  fr: |
+    - **Aucun secret dans le client** : clés et jetons sensibles restent côté serveur, l'appli s'authentifie.
+    - **Scanner son propre APK** avant publication (jadx + `grep`, ou un scanner comme MobSF) pour les fuites.
+    - **Interdire le trafic en clair** : `cleartextTrafficPermitted="false"` et HTTPS obligatoire partout.
+    - **Désactiver les drapeaux de debug** en release : `android:debuggable="false"`, `android:allowBackup="false"`.
+    - **Faire tourner les clés** compromises : si une clé a été publiée dans une APK, elle est brûlée — révoquez-la.
+  en: |
+    - **No secret in the client**: sensitive keys and tokens stay server-side, the app authenticates.
+    - **Scan your own APK** before release (jadx + `grep`, or a scanner like MobSF) for leaks.
+    - **Forbid cleartext traffic**: `cleartextTrafficPermitted="false"` and HTTPS everywhere.
+    - **Disable debug flags** in release: `android:debuggable="false"`, `android:allowBackup="false"`.
+    - **Rotate compromised keys**: if a key shipped in an APK, it is burned — revoke it.
+
+exercise:
+  statement:
+    fr: |
+      Vous auditez votre propre APK de debug. Écrivez les étapes pour la décompiler, puis pour détecter (1)
+      une clé d'API codée en dur et (2) une URL en clair. Pour chaque problème trouvé, indiquez la correction
+      côté défense à apporter.
+    en: |
+      You audit your own debug APK. Write the steps to decompile it, then to detect (1) a hard-coded API key
+      and (2) a cleartext URL. For each issue found, state the defensive fix to apply.
+  solution:
+    file: static_audit.sh
+    lang: bash
+    code: |
+      # 1) Decompile your own APK to readable Java.
+      jadx -d jadx_out app-debug.apk
+
+      # 2a) Hard-coded secret: look for key-like constants and assignments.
+      grep -rnE 'AKIA[0-9A-Z]{16}' jadx_out/
+      grep -rniE '(api[_-]?key|secret|token|password)\s*=\s*"' jadx_out/
+
+      # 2b) Cleartext URLs.
+      grep -rnE 'http://' jadx_out/sources/
+
+      # DEFENSIVE FIXES:
+      #  - API key -> remove from the app; keep it server-side, app authenticates to your backend.
+      #  - http:// -> switch to https://, and set cleartextTrafficPermitted="false" in
+      #               res/xml/network_security_config.xml referenced by the manifest.
+      #  - Rotate any key that was ever shipped in an APK: it is already public.
+    note:
+      fr: "Correction : sortir la clé de l'appli (serveur), passer en HTTPS et interdire le clair via `network_security_config.xml`, puis révoquer toute clé déjà publiée."
+      en: "Fix: move the key out of the app (server-side), switch to HTTPS and forbid cleartext via `network_security_config.xml`, then revoke any key already shipped."
+
+quiz:
+  - q:
+      fr: "Que produit principalement jadx à partir d'une APK ?"
+      en: "What does jadx mainly produce from an APK?"
+    options:
+      fr:
+        - "Du pseudo-code Java lisible à partir du bytecode"
+        - "Un rapport antivirus"
+        - "Une APK rechiffrée"
+        - "Un pare-feu applicatif"
+      en:
+        - "Readable pseudo-Java from the bytecode"
+        - "An antivirus report"
+        - "A re-encrypted APK"
+        - "An application firewall"
+    answer: 0
+    why:
+      fr: "jadx décompile le `.dex` en Java quasi original ; les chaînes (clés, URL) y survivent presque toujours."
+      en: "jadx decompiles the `.dex` into near-original Java; strings (keys, URLs) almost always survive in it."
+  - q:
+      fr: "Pourquoi un secret codé en dur dans l'appli n'est-il pas réellement protégé ?"
+      en: "Why is a secret hard-coded in the app not really protected?"
+    options:
+      fr:
+        - "Parce qu'Android l'efface au démarrage"
+        - "Parce qu'il est utilisé à l'exécution, donc extractible du code"
+        - "Parce qu'il expire après 30 secondes"
+        - "Parce qu'il est stocké dans le cloud"
+      en:
+        - "Because Android wipes it at startup"
+        - "Because it is used at runtime, so extractable from the code"
+        - "Because it expires after 30 seconds"
+        - "Because it is stored in the cloud"
+    answer: 1
+    why:
+      fr: "Le code doit utiliser la clé ; elle est donc présente dans l'APK et en mémoire, récupérable malgré l'obfuscation. La solution est de la garder côté serveur."
+      en: "The code must use the key; it is therefore present in the APK and in memory, recoverable despite obfuscation. The solution is to keep it server-side."
+  - q:
+      fr: "Quel réglage interdit le trafic HTTP non chiffré dans une appli Android ?"
+      en: "Which setting forbids unencrypted HTTP traffic in an Android app?"
+    options:
+      fr:
+        - "android:allowBackup=\"false\""
+        - "android:debuggable=\"false\""
+        - "cleartextTrafficPermitted=\"false\""
+        - "android:exported=\"false\""
+      en:
+        - "android:allowBackup=\"false\""
+        - "android:debuggable=\"false\""
+        - "cleartextTrafficPermitted=\"false\""
+        - "android:exported=\"false\""
+    answer: 2
+    why:
+      fr: "`cleartextTrafficPermitted=\"false\"` dans `network_security_config.xml` force HTTPS et bloque le HTTP en clair."
+      en: "`cleartextTrafficPermitted=\"false\"` in `network_security_config.xml` enforces HTTPS and blocks cleartext HTTP."
+  - q:
+      fr: "Où faut-il garder une clé d'API sensible utilisée par une appli mobile ?"
+      en: "Where should a sensitive API key used by a mobile app be kept?"
+    options:
+      fr:
+        - "Côté serveur ; l'appli s'authentifie et le serveur fait l'appel sensible"
+        - "Dans `strings.xml`, encodée en Base64"
+        - "Dans le code, mais obfusquée"
+        - "Dans un commentaire du manifeste"
+      en:
+        - "Server-side; the app authenticates and the server makes the sensitive call"
+        - "In `strings.xml`, Base64-encoded"
+        - "In the code, but obfuscated"
+        - "In a manifest comment"
+    answer: 0
+    why:
+      fr: "Toute valeur embarquée est reconstituable ; seule une clé gardée côté serveur reste hors de portée de la décompilation."
+      en: "Any embedded value is recoverable; only a key kept server-side stays out of reach of decompilation."
+  - q:
+      fr: "Quelle action est indispensable si une clé a déjà été publiée dans une APK ?"
+      en: "Which action is essential if a key has already shipped in an APK?"
+    options:
+      fr:
+        - "La renommer dans le code"
+        - "La déplacer dans un autre fichier"
+        - "La compresser davantage"
+        - "La révoquer et la faire tourner, car elle est déjà publique"
+      en:
+        - "Rename it in the code"
+        - "Move it to another file"
+        - "Compress it further"
+        - "Revoke and rotate it, because it is already public"
+    answer: 3
+    why:
+      fr: "Une clé livrée dans une APK est accessible à quiconque la décompile : elle est brûlée et doit être révoquée puis remplacée."
+      en: "A key delivered in an APK is accessible to anyone who decompiles it: it is burned and must be revoked then replaced."

@@ -1,0 +1,380 @@
+description:
+  fr: "Comprendre la structure d'une APK (archive ZIP, manifeste, dex, ressources) et sa surface d'attaque : composants exportés, permissions et référentiels MASVS/MASTG."
+  en: "Understanding the structure of an APK (ZIP archive, manifest, dex, resources) and its attack surface: exported components, permissions and the MASVS/MASTG standards."
+duration: 25
+
+intro:
+  fr: |
+    Avant d'attaquer ou de défendre une application Android, il faut savoir de quoi elle est faite. Une
+    **APK** (*Android Package Kit*, le fichier d'installation d'une appli) n'est rien d'autre qu'une archive
+    **ZIP** renommée. À l'intérieur : le code compilé, les écrans, les images et une carte d'identité, le
+    **manifeste**. Qui sait lire cette carte voit immédiatement par où un attaquant pourrait entrer.
+
+    C'est comme un carton de déménagement étiqueté : le manifeste liste ce qu'il y a dedans et quelles portes
+    restent ouvertes de l'extérieur. Un **composant exporté** est une de ces portes : une autre application du
+    téléphone peut l'appeler. Mal réglée, elle laisse n'importe quelle appli lire vos données ou déclencher
+    une action sensible.
+
+    **Rappel d'autorisation** : dans tout ce module, vous n'analysez que **votre propre application** — une
+    APK de *debug* que vous avez compilée, ou une appli volontairement vulnérable installée dans **votre
+    émulateur**. On n'inspecte jamais l'application d'autrui sans autorisation écrite. Ici, on ouvre la boîte,
+    on repère les portes, et on pose les bases des standards OWASP **MASVS** et **MASTG**.
+  en: |
+    Before attacking or defending an Android app, you must know what it is made of. An **APK** (*Android
+    Package Kit*, the installer file of an app) is nothing more than a renamed **ZIP** archive. Inside: the
+    compiled code, the screens, the images and an identity card, the **manifest**. Anyone who can read that
+    card immediately sees where an attacker might get in.
+
+    It is like a labelled moving box: the manifest lists what is inside and which doors are left open from the
+    outside. An **exported component** is one of those doors: another app on the phone can call it. Set
+    wrongly, it lets any app read your data or trigger a sensitive action.
+
+    **Authorisation reminder**: throughout this module you only analyse **your own application** — a *debug*
+    APK you built yourself, or an intentionally vulnerable app installed in **your own emulator**. You never
+    inspect someone else's app without written permission. Here we open the box, spot the doors, and lay the
+    groundwork for the OWASP **MASVS** and **MASTG** standards.
+
+sections:
+  - heading:
+      fr: "L'APK, une archive ZIP structurée"
+      en: "The APK, a structured ZIP archive"
+    body:
+      fr: |
+        Renommez une `.apk` en `.zip`, ouvrez-la : vous trouvez toujours les mêmes entrées.
+
+        | Entrée | Rôle |
+        |---|---|
+        | `AndroidManifest.xml` | Carte d'identité (composants, permissions) — au format **binaire** |
+        | `classes.dex` | Code compilé en bytecode **Dalvik** (un ou plusieurs fichiers `.dex`) |
+        | `resources.arsc` | Table des ressources compilées (chaînes, couleurs, dimensions) |
+        | `res/` | Ressources non compilées : images, *layouts*, icônes |
+        | `lib/` | Bibliothèques natives `.so` par architecture (`arm64-v8a`, etc.) |
+        | `assets/` | Fichiers bruts embarqués par le développeur |
+        | `META-INF/` | Signature de l'APK (empreintes, certificat) |
+
+        Deux pièges fréquents. D'abord, le `AndroidManifest.xml` d'une APK est **binaire** : un simple éditeur
+        de texte affiche du charabia, il faut un outil comme **apktool** pour le reconstituer en XML lisible.
+        Ensuite, `classes.dex` n'est pas du Java source mais du **bytecode** ; le lire vraiment demande un
+        décompilateur (vu dans la leçon suivante).
+      en: |
+        Rename an `.apk` to `.zip`, open it: you always find the same entries.
+
+        | Entry | Role |
+        |---|---|
+        | `AndroidManifest.xml` | Identity card (components, permissions) — in **binary** format |
+        | `classes.dex` | Code compiled to **Dalvik** bytecode (one or more `.dex` files) |
+        | `resources.arsc` | Compiled resource table (strings, colours, dimensions) |
+        | `res/` | Uncompiled resources: images, layouts, icons |
+        | `lib/` | Native `.so` libraries per architecture (`arm64-v8a`, etc.) |
+        | `assets/` | Raw files bundled by the developer |
+        | `META-INF/` | APK signature (digests, certificate) |
+
+        Two common traps. First, an APK's `AndroidManifest.xml` is **binary**: a plain text editor shows
+        gibberish, so you need a tool like **apktool** to rebuild it as readable XML. Second, `classes.dex` is
+        not Java source but **bytecode**; truly reading it needs a decompiler (seen in the next lesson).
+  - heading:
+      fr: "Composants, export et permissions"
+      en: "Components, exports and permissions"
+    body:
+      fr: |
+        Une appli Android est faite de quatre types de **composants**, tous déclarés dans le manifeste :
+
+        - **Activity** : un écran de l'interface.
+        - **Service** : une tâche de fond sans interface.
+        - **BroadcastReceiver** : réagit à des messages système ou applicatifs.
+        - **ContentProvider** : partage des données (souvent une base SQLite) avec d'autres applis.
+
+        L'attribut clé est `android:exported`. À `true`, le composant est accessible par **les autres
+        applications** du téléphone ; à `false`, il reste privé. Piège historique : déclarer un
+        `<intent-filter>` rend le composant **exporté par défaut** sur les anciennes versions. Depuis Android
+        12 (API 31), `android:exported` doit être **explicite** dès qu'il y a un *intent-filter*, sinon l'appli
+        ne compile pas — un progrès de sécurité imposé par la plateforme.
+
+        Les **permissions** (`<uses-permission>`) listent ce que l'appli demande (caméra, contacts, Internet).
+        L'OWASP structure l'audit avec le **MASVS** (*Mobile Application Security Verification Standard*, le
+        référentiel d'exigences) et le **MASTG** (*Mobile Application Security Testing Guide*, le guide de
+        tests concrets). Première exigence : n'exporter que ce qui doit l'être, et protéger le reste par une
+        permission.
+      en: |
+        An Android app is made of four kinds of **component**, all declared in the manifest:
+
+        - **Activity**: one screen of the UI.
+        - **Service**: a background task with no UI.
+        - **BroadcastReceiver**: reacts to system or app messages.
+        - **ContentProvider**: shares data (often a SQLite database) with other apps.
+
+        The key attribute is `android:exported`. When `true`, the component is reachable by **other apps** on
+        the phone; when `false`, it stays private. Historic trap: declaring an `<intent-filter>` made the
+        component **exported by default** on older versions. Since Android 12 (API 31), `android:exported` must
+        be **explicit** as soon as there is an intent-filter, otherwise the app does not compile — a
+        security improvement enforced by the platform.
+
+        **Permissions** (`<uses-permission>`) list what the app requests (camera, contacts, Internet). OWASP
+        structures the audit with the **MASVS** (*Mobile Application Security Verification Standard*, the
+        requirements framework) and the **MASTG** (*Mobile Application Security Testing Guide*, the concrete
+        testing guide). First requirement: export only what must be exported, and protect the rest with a
+        permission.
+
+examples:
+  - title:
+      fr: "Ouvrir sa propre APK comme un ZIP"
+      en: "Opening your own APK as a ZIP"
+    file: unzip_apk.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # Build a debug APK of YOUR app, then inspect it. Never do this on an app you do not own.
+      # ./gradlew assembleDebug  -> app/build/outputs/apk/debug/app-debug.apk
+
+      # An APK is a ZIP: list its entries without extracting anything.
+      unzip -l app-debug.apk
+
+      # Extract only the parts you want to look at into a clean, empty folder.
+      mkdir -p apk_contents
+      unzip -o app-debug.apk -d apk_contents
+
+      # The manifest is here, but it is in BINARY form at this stage (not yet readable).
+      file apk_contents/AndroidManifest.xml
+    output: |
+      Archive:  app-debug.apk
+        Length      Name
+       --------    ----
+          4521    AndroidManifest.xml
+        1856432    classes.dex
+         120044    resources.arsc
+            ...    res/...
+       --------
+      apk_contents/AndroidManifest.xml: Android binary XML
+    note:
+      fr: "On confirme qu'une APK est bien une archive ZIP : `unzip` liste `classes.dex`, `resources.arsc` et le manifeste. Ce dernier est binaire — illisible tel quel, d'où l'exemple suivant."
+      en: "This confirms an APK really is a ZIP archive: `unzip` lists `classes.dex`, `resources.arsc` and the manifest. The manifest is binary — unreadable as is, hence the next example."
+
+  - title:
+      fr: "Reconstituer le manifeste lisible avec apktool"
+      en: "Rebuilding a readable manifest with apktool"
+    file: decode_manifest.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # apktool decodes the binary manifest and resources back into readable text.
+      # Install: https://apktool.org  -> then run it on YOUR OWN debug APK.
+      apktool d app-debug.apk -o app_decoded
+
+      # Now the manifest is human-readable XML. Grep the attack surface in one pass:
+      # every exported component and every declared permission.
+      grep -E 'android:exported|uses-permission' app_decoded/AndroidManifest.xml
+    output: |
+      I: Using Apktool 2.9.3 on app-debug.apk
+      I: Decoding AndroidManifest.xml with resources...
+      I: Decoding file-resources...
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <activity android:name=".MainActivity" android:exported="true">
+          <provider android:name=".NotesProvider" android:exported="true"/>
+    note:
+      fr: "apktool transforme le manifeste binaire en XML lisible. Le `grep` révèle d'un coup la surface d'attaque : ici un `provider` exporté sans permission, à auditer de près."
+      en: "apktool turns the binary manifest into readable XML. The `grep` reveals the attack surface at once: here an exported `provider` with no permission, to be audited closely."
+
+  - title:
+      fr: "Un ContentProvider exporté sans protection"
+      en: "An exported ContentProvider with no protection"
+    file: AndroidManifest.xml
+    lang: xml
+    kind: vulnerable
+    code: |
+      <!-- VULNERABLE: this provider shares a SQLite database of notes. -->
+      <!-- android:exported="true" with NO permission means ANY other app on the -->
+      <!-- phone can query, read and delete the user's notes through this URI. -->
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.example.notes">
+          <application android:label="Notes">
+              <provider
+                  android:name=".NotesProvider"
+                  android:authorities="com.example.notes.provider"
+                  android:exported="true" />
+          </application>
+      </manifest>
+    note:
+      fr: "Un `ContentProvider` exporté sans permission est une porte ouverte : toute appli du téléphone lit la base de notes via l'URI `content://`. C'est exactement ce qu'un attaquant cherche dans le manifeste."
+      en: "An exported `ContentProvider` with no permission is an open door: any app on the phone reads the notes database through the `content://` URI. This is exactly what an attacker hunts for in the manifest."
+
+  - title:
+      fr: "Le même composant, correctement verrouillé"
+      en: "The same component, correctly locked down"
+    file: AndroidManifest.xml
+    lang: xml
+    kind: secure
+    code: |
+      <!-- SECURE: the provider is private, and if sharing is ever needed it is -->
+      <!-- gated by a signature-level permission so only YOUR own apps qualify. -->
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.example.notes">
+          <!-- Custom permission granted only to apps signed with the same key. -->
+          <permission
+              android:name="com.example.notes.READ_NOTES"
+              android:protectionLevel="signature" />
+          <application android:label="Notes">
+              <provider
+                  android:name=".NotesProvider"
+                  android:authorities="com.example.notes.provider"
+                  android:exported="false"
+                  android:readPermission="com.example.notes.READ_NOTES" />
+          </application>
+      </manifest>
+    note:
+      fr: "`android:exported=\"false\"` ferme la porte par défaut. Si un partage est vraiment nécessaire, une permission `signature` le réserve à vos propres applis signées de la même clé : principe du moindre privilège."
+      en: "`android:exported=\"false\"` closes the door by default. If sharing is truly needed, a `signature` permission restricts it to your own apps signed with the same key: least privilege in action."
+
+mistake:
+  fr: |
+    **Croire qu'`exported="false"` partout suffit, et ignorer l'export implicite.**
+
+    Sur les anciennes versions d'Android, un composant qui déclare un `<intent-filter>` devient **exporté par
+    défaut**, même sans `android:exported="true"`. Beaucoup de développeurs l'oublient et exposent une
+    *Activity* ou un *Service* sensible sans le savoir. Depuis l'API 31 la plateforme force la déclaration
+    explicite, mais une appli compilée pour une ancienne cible reste vulnérable. Vérifiez chaque composant du
+    manifeste **reconstitué**, pas seulement le code source.
+  en: |
+    **Believing `exported="false"` everywhere is enough, and ignoring implicit export.**
+
+    On older Android versions, a component that declares an `<intent-filter>` becomes **exported by default**,
+    even without `android:exported="true"`. Many developers forget this and expose a sensitive *Activity* or
+    *Service* without realising it. Since API 31 the platform forces an explicit declaration, but an app built
+    for an older target stays vulnerable. Check every component in the **rebuilt** manifest, not just the
+    source code.
+
+bestPractice:
+  fr: |
+    - **Auditer le manifeste reconstitué** (`apktool d`), pas uniquement le code : c'est la vérité sur la surface d'attaque.
+    - **`android:exported="false"` par défaut** ; n'exporter que ce qui a une raison métier claire.
+    - **Protéger tout export** par une permission, idéalement de niveau `signature` pour vos propres applis.
+    - **Minimiser les permissions** demandées : chaque `<uses-permission>` superflue agrandit la surface.
+    - **Suivre MASVS/MASTG** : utiliser le référentiel OWASP comme liste de contrôle d'audit reproductible.
+  en: |
+    - **Audit the rebuilt manifest** (`apktool d`), not only the code: it is the truth about the attack surface.
+    - **`android:exported="false"` by default**; export only what has a clear business reason.
+    - **Protect every export** with a permission, ideally `signature`-level for your own apps.
+    - **Minimise requested permissions**: every needless `<uses-permission>` widens the surface.
+    - **Follow MASVS/MASTG**: use the OWASP framework as a repeatable audit checklist.
+
+exercise:
+  statement:
+    fr: |
+      Vous avez compilé l'APK de debug de votre propre appli. Décrivez les commandes pour (1) l'ouvrir comme
+      une archive, (2) reconstituer son manifeste lisible, et (3) lister tous ses composants exportés et ses
+      permissions. Expliquez ce qui, dans la sortie, constituerait un risque.
+    en: |
+      You built your own app's debug APK. Describe the commands to (1) open it as an archive, (2) rebuild its
+      readable manifest, and (3) list all its exported components and permissions. Explain what, in the output,
+      would count as a risk.
+  solution:
+    file: audit_apk.sh
+    lang: bash
+    code: |
+      # 1) An APK is a ZIP: confirm its structure.
+      unzip -l app-debug.apk
+
+      # 2) Rebuild the readable manifest and resources from the binary APK.
+      apktool d app-debug.apk -o app_decoded
+
+      # 3) List the attack surface: exported components + requested permissions.
+      grep -E 'android:exported="true"|<uses-permission' app_decoded/AndroidManifest.xml
+
+      # RISK to flag in the output:
+      #  - any exported component WITHOUT an android:permission / readPermission attribute
+      #  - a ContentProvider exported="true" (reads/writes app data from other apps)
+      #  - dangerous permissions (READ_SMS, READ_CONTACTS) the app does not actually need
+    note:
+      fr: "Le risque principal : un composant `exported=\"true\"` sans permission associée, surtout un `ContentProvider`. Les permissions inutiles sont aussi à signaler."
+      en: "The main risk: an `exported=\"true\"` component with no associated permission, especially a `ContentProvider`. Needless permissions are worth flagging too."
+
+quiz:
+  - q:
+      fr: "Qu'est-ce qu'une APK, techniquement ?"
+      en: "What is an APK, technically?"
+    options:
+      fr:
+        - "Un exécutable Windows signé"
+        - "Une archive ZIP contenant manifeste, dex et ressources"
+        - "Un fichier texte de configuration"
+        - "Une image disque chiffrée"
+      en:
+        - "A signed Windows executable"
+        - "A ZIP archive containing manifest, dex and resources"
+        - "A plain-text configuration file"
+        - "An encrypted disk image"
+    answer: 1
+    why:
+      fr: "Une APK est une archive ZIP : on y trouve `AndroidManifest.xml`, `classes.dex`, `resources.arsc` et les dossiers de ressources."
+      en: "An APK is a ZIP archive: it contains `AndroidManifest.xml`, `classes.dex`, `resources.arsc` and the resource folders."
+  - q:
+      fr: "Pourquoi un simple éditeur de texte ne lit-il pas `AndroidManifest.xml` dans une APK ?"
+      en: "Why can a plain text editor not read `AndroidManifest.xml` in an APK?"
+    options:
+      fr:
+        - "Parce qu'il est chiffré avec la clé de signature"
+        - "Parce qu'il est compressé en gzip"
+        - "Parce qu'il est stocké au format XML binaire"
+        - "Parce qu'il est écrit en bytecode Dalvik"
+      en:
+        - "Because it is encrypted with the signing key"
+        - "Because it is gzip-compressed"
+        - "Because it is stored as binary XML"
+        - "Because it is written in Dalvik bytecode"
+    answer: 2
+    why:
+      fr: "Le manifeste d'une APK est au format XML binaire ; un outil comme apktool le reconstitue en XML lisible."
+      en: "An APK's manifest is in binary XML format; a tool like apktool rebuilds it into readable XML."
+  - q:
+      fr: "Quel attribut détermine si un composant est accessible par d'autres applications ?"
+      en: "Which attribute decides whether a component is reachable by other apps?"
+    options:
+      fr:
+        - "android:exported"
+        - "android:label"
+        - "android:name"
+        - "android:icon"
+      en:
+        - "android:exported"
+        - "android:label"
+        - "android:name"
+        - "android:icon"
+    answer: 0
+    why:
+      fr: "`android:exported=\"true\"` ouvre le composant aux autres applis ; `false` le garde privé. C'est le cœur de la surface d'attaque inter-applis."
+      en: "`android:exported=\"true\"` opens the component to other apps; `false` keeps it private. It is the core of the inter-app attack surface."
+  - q:
+      fr: "Que désignent MASVS et MASTG ?"
+      en: "What do MASVS and MASTG refer to?"
+    options:
+      fr:
+        - "Deux formats de fichiers Android propriétaires"
+        - "Des antivirus pour téléphones"
+        - "Des algorithmes de chiffrement mobiles"
+        - "Un référentiel d'exigences et un guide de tests de sécurité mobile de l'OWASP"
+      en:
+        - "Two proprietary Android file formats"
+        - "Antivirus apps for phones"
+        - "Mobile encryption algorithms"
+        - "An OWASP requirements framework and a mobile security testing guide"
+    answer: 3
+    why:
+      fr: "MASVS est le référentiel d'exigences et MASTG le guide de tests ; ensemble ils structurent l'audit de sécurité mobile OWASP."
+      en: "MASVS is the requirements framework and MASTG the testing guide; together they structure OWASP mobile security audits."
+  - q:
+      fr: "Quel piège historique rend un composant exporté sans qu'on l'ait écrit explicitement ?"
+      en: "Which historic trap exports a component without it being written explicitly?"
+    options:
+      fr:
+        - "Déclarer une permission personnalisée"
+        - "Déclarer un `<intent-filter>` sur d'anciennes versions d'Android"
+        - "Compiler en mode release"
+        - "Ajouter une icône au composant"
+      en:
+        - "Declaring a custom permission"
+        - "Declaring an `<intent-filter>` on older Android versions"
+        - "Building in release mode"
+        - "Adding an icon to the component"
+    answer: 1
+    why:
+      fr: "Avant l'API 31, un `<intent-filter>` rendait le composant exporté par défaut ; d'où l'obligation actuelle de déclarer `android:exported` explicitement."
+      en: "Before API 31, an `<intent-filter>` made the component exported by default; hence today's requirement to declare `android:exported` explicitly."

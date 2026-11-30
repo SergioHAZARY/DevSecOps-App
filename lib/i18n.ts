@@ -138,6 +138,28 @@ const fr = {
     notSupported: "La voix n'est pas disponible sur cet appareil.",
     voiceHint: "Voix masculine, fonctionne hors-ligne",
   },
+  assistant: {
+    open: "Assistant IA",
+    title: "Assistant IA",
+    subtitle: "Répond à partir de tous les cours — hors-ligne",
+    placeholder: "Pose une question sur un cours, un code, un exercice…",
+    send: "Envoyer",
+    thinking: "Recherche dans les cours…",
+    welcome:
+      "Bonjour ! Pose-moi une question sur le DevSecOps, la sécurité, un exercice ou un bout de code. Je réponds à partir de nos leçons, même hors-ligne.",
+    sources: "Sources",
+    notFound: "Je n'ai pas trouvé de réponse précise dans les cours.",
+    onlineHint:
+      "Cette question sort du contenu des cours. La recherche en ligne demande une connexion et une clé API configurée.",
+    readMore: "Lire la leçon complète",
+    suggestions: [
+      "Qu'est-ce que le DevSecOps ?",
+      "Comment éviter une injection SQL ?",
+      "À quoi sert un pipeline CI/CD sécurisé ?",
+    ],
+    clear: "Effacer la conversation",
+    close: "Fermer",
+  },
   code: {
     copy: "Copier",
     copied: "Copié !",
@@ -437,6 +459,23 @@ const en: Dictionary = {
     speed: "Speed",
     notSupported: "Voice is not available on this device.",
     voiceHint: "Male voice, works offline",
+  },
+  assistant: {
+    open: "AI Assistant",
+    title: "AI Assistant",
+    subtitle: "Answers from all the courses — offline",
+    placeholder: "Ask about a course, some code, an exercise…",
+    send: "Send",
+    thinking: "Searching the courses…",
+    welcome:
+      "Hi! Ask me anything about DevSecOps, security, an exercise or a piece of code. I answer from our lessons, even offline.",
+    sources: "Sources",
+    notFound: "I couldn't find a precise answer in the courses.",
+    onlineHint: "This question is outside the course content. Online search needs a connection and a configured API key.",
+    readMore: "Read the full lesson",
+    suggestions: ["What is DevSecOps?", "How do I prevent SQL injection?", "What is a secure CI/CD pipeline for?"],
+    clear: "Clear the conversation",
+    close: "Close",
   },
   code: {
     copy: "Copy",

@@ -1,0 +1,363 @@
+description:
+  fr: "Comprendre en théorie, sur votre propre CrackMe, comment un saut conditionnel se patche, pourquoi un contrôle de licence naïf échoue, et la logique d'un keygen."
+  en: "Understand in theory, on your own CrackMe, how a conditional jump is patched, why a naive licence check fails, and the logic of a keygen."
+duration: 25
+
+intro:
+  fr: |
+    Les leçons précédentes ont montré comment **lire** un contrôle de licence. Celle-ci explique, de façon
+    **conceptuelle**, pourquoi ces contrôles sont fragiles quand ils vivent **entièrement dans le binaire** :
+    deux techniques classiques, le **patch** d'un saut conditionnel et le **keygen** (générateur de clés), le
+    démontrent. Le but est de **comprendre l'attaque pour mieux défendre**, pas de fournir une recette contre un
+    logiciel commercial.
+
+    L'analogie : un videur à l'entrée vérifie votre tampon sur la main. Deux façons de passer : soit on imite le
+    tampon (c'est le **keygen**), soit on convainc le videur de laisser passer tout le monde (c'est le **patch**
+    du « si refusé, bloque »). Dans les deux cas, le problème est que **le videur est seul et sans radio** : il
+    décide tout localement. Un contrôle côté serveur, c'est un videur qui appelle le QG à chaque entrée.
+
+    **Rappel d'autorisation et cadre légal :** tout ce qui suit s'applique **uniquement** au CrackMe que **vous
+    avez compilé** (leçon précédente) ou à un défi que vous avez le droit d'étudier. Modifier, générer des clés
+    pour, ou contourner la protection d'un **logiciel commercial** que vous ne possédez pas est illégal et viole
+    sa licence. On n'en donne donc **aucune** instruction : on reste sur le binaire que l'on possède, pour en
+    tirer la leçon défensive.
+  en: |
+    The previous lessons showed how to **read** a licence check. This one explains, **conceptually**, why those
+    checks are fragile when they live **entirely in the binary**: two classic techniques, the **patch** of a
+    conditional jump and the **keygen** (key generator), demonstrate it. The goal is to **understand the attack to
+    defend better**, not to provide a recipe against commercial software.
+
+    The analogy: a bouncer at the door checks the stamp on your hand. Two ways in: either you imitate the stamp
+    (that is the **keygen**), or you convince the bouncer to let everyone through (that is **patching** the "if
+    rejected, block"). In both cases the problem is that **the bouncer is alone and has no radio**: he decides
+    everything locally. A server-side check is a bouncer who calls HQ at every entry.
+
+    **Authorization reminder and legal scope:** everything that follows applies **only** to the CrackMe **you
+    compiled** (previous lesson) or a challenge you are allowed to study. Modifying, generating keys for, or
+    bypassing the protection of **commercial software** you do not own is illegal and breaches its licence. We
+    therefore give **no** instructions for it: we stay on the binary you own, to draw the defensive lesson.
+
+sections:
+  - heading:
+      fr: "Patcher un saut conditionnel : la décision inversée"
+      en: "Patching a conditional jump: the inverted decision"
+    body:
+      fr: |
+        Un contrôle de licence se résume souvent à **une** instruction de décision. Après avoir comparé la clé
+        saisie à la valeur attendue, le processeur exécute un **saut conditionnel** : « si **pas** égal, aller
+        afficher *refusé* » (`jne`). Toute la sécurité repose sur ce seul saut.
+
+        Conceptuellement, un patch modifie ce saut pour que la décision soit **toujours favorable**. Deux variantes
+        classiques :
+
+        - Remplacer `jne` (saute si différent) par `je` (saute si égal), ce qui inverse la logique.
+        - Remplacer le saut par des `nop` (*no operation*), pour que le code « tombe » toujours dans la branche
+          *accepté*.
+
+        | Avant (vulnérable) | Après patch | Effet |
+        |---|---|---|
+        | `cmp` puis `jne denied` | `cmp` puis `nop` | Le refus n'est jamais pris : tout est accepté |
+
+        La leçon n'est **pas** « voici comment cracker » : c'est que **si la décision finale est prise dans le
+        binaire du client, il suffit de modifier un octet pour la renverser**. Un contrôle local n'a aucune
+        autorité réelle : l'attaquant possède la machine qui exécute le test.
+      en: |
+        A licence check often boils down to **one** decision instruction. After comparing the entered key to the
+        expected value, the processor runs a **conditional jump**: "if **not** equal, go show *denied*" (`jne`).
+        All the security rests on that single jump.
+
+        Conceptually, a patch alters this jump so the decision is **always favourable**. Two classic variants:
+
+        - Replace `jne` (jump if different) with `je` (jump if equal), inverting the logic.
+        - Replace the jump with `nop`s (*no operation*), so the code always "falls" into the *accepted* branch.
+
+        | Before (vulnerable) | After patch | Effect |
+        |---|---|---|
+        | `cmp` then `jne denied` | `cmp` then `nop` | The denial is never taken: everything is accepted |
+
+        The lesson is **not** "here is how to crack": it is that **if the final decision is made in the client's
+        binary, flipping one byte is enough to reverse it**. A local check has no real authority: the attacker
+        owns the machine running the test.
+  - heading:
+      fr: "Keygen et contrôles naïfs : pourquoi ils échouent"
+      en: "Keygen and naive checks: why they fail"
+    body:
+      fr: |
+        Un **keygen** ne touche pas au programme : il **reproduit la formule** de validation pour produire des
+        clés valides. Si le CrackMe accepte une clé quand `clé[i] == (i*7+42)%95+32`, un keygen applique
+        exactement ce calcul et sort la clé. Puisque la formule est **dans le binaire** (lisible avec Ghidra,
+        leçon précédente), elle peut être copiée dans un petit programme indépendant.
+
+        C'est pourquoi les **contrôles naïfs** échouent tous pour la même raison : la logique de vérification et la
+        décision finale sont **du côté du client**, donc entièrement observables et modifiables. Quelques exemples
+        de fausses protections :
+
+        - **Comparer à une clé stockée** : `strings` la révèle.
+        - **Calculer la clé attendue** : Ghidra reconstitue la formule, un keygen la rejoue.
+        - **Cacher le test derrière plusieurs sauts** : l'analyste finit toujours par trouver la décision.
+        - **Obfusquer le code** : cela ralentit l'analyse, sans jamais la rendre impossible.
+
+        La conclusion défensive est nette : **on ne peut pas faire confiance à un contrôle exécuté sur une machine
+        que l'attaquant possède**. La vraie défense déplace l'autorité ailleurs — côté serveur — ce que développe
+        la leçon suivante.
+      en: |
+        A **keygen** does not touch the program: it **reproduces the validation formula** to produce valid keys.
+        If the CrackMe accepts a key when `key[i] == (i*7+42)%95+32`, a keygen applies exactly that computation and
+        outputs the key. Since the formula is **in the binary** (readable with Ghidra, previous lesson), it can be
+        copied into a small independent program.
+
+        That is why **naive checks** all fail for the same reason: the verification logic and the final decision
+        are **on the client side**, so fully observable and modifiable. A few examples of false protections:
+
+        - **Comparing to a stored key**: `strings` reveals it.
+        - **Computing the expected key**: Ghidra reconstructs the formula, a keygen replays it.
+        - **Hiding the test behind several jumps**: the analyst always ends up finding the decision.
+        - **Obfuscating the code**: it slows analysis, without ever making it impossible.
+
+        The defensive conclusion is clear: **you cannot trust a check executed on a machine the attacker owns**.
+        The real defence moves the authority elsewhere — to the server — which the next lesson develops.
+
+examples:
+  - title:
+      fr: "Le saut conditionnel qui décide (désassemblage)"
+      en: "The conditional jump that decides (disassembly)"
+    file: decision.asm
+    lang: text
+    kind: neutral
+    code: |
+      ; objdump -d -M intel ./crackme  (excerpt of check(), on YOUR own binary)
+      ; The comparison sets the flags; the jne below is the ENTIRE gate.
+      1180:  call   1050 <strcmp@plt>     ; or the per-byte compare in our CrackMe
+      1185:  test   eax,eax               ; eax == 0 means "matches"
+      1187:  jne    11a0 <denied>         ; <-- if NOT equal, jump to "Wrong serial"
+      1189:  lea    rax,[rip+0xe70]       ; "Correct serial! Well done."
+      1190:  call   1030 <puts@plt>
+      11a0: <denied>:
+      11a0:  lea    rax,[rip+0xe80]       ; "Wrong serial."
+    note:
+      fr: "Toute la décision tient dans le `jne` : s'il n'est pas pris, le programme affiche « correct ». Une sécurité qui repose sur un seul saut local est intrinsèquement fragile."
+      en: "The whole decision sits in the `jne`: if it is not taken, the program prints 'correct'. Security resting on a single local jump is inherently fragile."
+  - title:
+      fr: "Le patch, en concept : neutraliser le refus"
+      en: "The patch, conceptually: neutralising the denial"
+    file: patch-concept.diff
+    lang: diff
+    kind: neutral
+    code: |
+      # CONCEPT ONLY, on the CrackMe you compiled yourself. This shows WHY a local
+      # check is weak, not a procedure against any software you do not own.
+      # The denial jump is replaced by no-ops, so execution always falls through
+      # into the "accepted" branch regardless of the key.
+      - 1187:  jne    11a0 <denied>    ; take the denial path if key is wrong
+      + 1187:  nop                     ; denial path never taken ->
+      + 1188:  nop                     ;   every key is now "accepted"
+
+      # Defensive point: one changed instruction defeats the whole check, because the
+      # decision lives in the client binary. No amount of client-side cleverness fixes this.
+    note:
+      fr: "Remplacer le saut de refus par des `nop` fait tout accepter : un octet suffit. La morale n'est pas « crackez », mais « ne mettez jamais la décision finale dans le client »."
+      en: "Replacing the denial jump with `nop`s accepts everything: one byte is enough. The moral is not 'go crack', but 'never put the final decision in the client'."
+  - title:
+      fr: "Logique d'un keygen (théorie, sur votre CrackMe)"
+      en: "Keygen logic (theory, on your CrackMe)"
+    file: keygen.py
+    lang: python
+    kind: neutral
+    code: |
+      # A keygen simply REPLAYS the validation formula recovered from the binary.
+      # This works only because the formula lives in the client - the whole lesson.
+      # It targets the CrackMe you compiled yourself; never a program you do not own.
+
+      def valid_serial(length=8):
+          # Same rule as the CrackMe: expected byte at position i is (i*7+42)%95+32.
+          return "".join(chr((i * 7 + 42) % 95 + 32) for i in range(length))
+
+      key = valid_serial()
+      print("Generated serial:", key)
+      # Any key a client can VERIFY locally, an attacker can also GENERATE locally.
+    output: |
+      Generated serial: JQX_fmt{
+    note:
+      fr: "Le keygen ne modifie rien : il rejoue la formule lue dans le binaire. Tout contrôle vérifiable localement est reproductible localement — d'où la nécessité du serveur."
+      en: "The keygen changes nothing: it replays the formula read from the binary. Any check verifiable locally is reproducible locally — hence the need for the server."
+  - title:
+      fr: "Ce qui résiste : la validation côté serveur"
+      en: "What resists: server-side validation"
+    file: licensing_model.txt
+    lang: text
+    kind: secure
+    code: |
+      # Why patch and keygen stop working once authority moves off the client:
+      #
+      #  Client-side check (weak)          Server-side check (strong)
+      #  ------------------------          --------------------------
+      #  if (check(key)) unlock;           token = POST /activate {key, device_id}
+      #    -> patch the "if"                 -> server verifies against its own DB
+      #    -> or keygen the formula          -> returns a signed, short-lived entitlement
+      #                                       -> client verifies the SIGNATURE (public key)
+      #
+      # The secret (how a licence is validated) and the decision now live on the server.
+      # The client only checks a signature it cannot forge without the private key.
+    note:
+      fr: "Déplacer la décision et le secret vers le serveur neutralise patch et keygen : le client ne fait que vérifier une signature qu'il ne peut pas forger. C'est le sujet de la leçon suivante."
+      en: "Moving the decision and the secret to the server neutralises patch and keygen: the client only verifies a signature it cannot forge. That is the next lesson's topic."
+
+mistake:
+  fr: |
+    **Penser qu'un contrôle de licence plus « malin » côté client finira par être sûr.** Calculer la clé,
+    multiplier les sauts, obfusquer, vérifier l'intégrité depuis le même binaire : toutes ces astuces ne font que
+    **retarder** l'analyste, jamais l'arrêter. La raison est structurelle : l'attaquant **possède la machine** qui
+    exécute le test, donc il peut l'observer (Ghidra, gdb) et le modifier (patch) à volonté. Tant que la décision
+    finale est prise dans le client, elle est renversable. La seule défense solide déplace l'autorité vers un
+    serveur que l'attaquant ne contrôle pas.
+  en: |
+    **Thinking a "cleverer" client-side licence check will eventually be safe.** Computing the key, multiplying
+    jumps, obfuscating, checking integrity from the same binary: all these tricks only **delay** the analyst,
+    never stop them. The reason is structural: the attacker **owns the machine** running the test, so they can
+    observe it (Ghidra, gdb) and modify it (patch) at will. As long as the final decision is made in the client,
+    it is reversible. The only solid defence moves the authority to a server the attacker does not control.
+
+bestPractice:
+  fr: |
+    - **Ne jamais placer la décision finale dans le binaire client** : elle peut être patchée en un octet.
+    - **Ne pas compter sur un secret calculé** : s'il est vérifiable localement, un keygen le reproduit.
+    - **Valider la licence côté serveur** et ne renvoyer au client qu'un jeton **signé** et à courte durée de vie.
+    - **Faire vérifier au client une signature** (clé publique), jamais la logique de licence elle-même.
+    - **Travailler uniquement sur son propre binaire** pour apprendre : patcher le logiciel d'autrui est illégal.
+  en: |
+    - **Never place the final decision in the client binary**: it can be patched in one byte.
+    - **Do not rely on a computed secret**: if it is verifiable locally, a keygen reproduces it.
+    - **Validate the licence server-side** and return to the client only a **signed**, short-lived token.
+    - **Have the client verify a signature** (public key), never the licence logic itself.
+    - **Work only on your own binary** to learn: patching someone else's software is illegal.
+
+exercise:
+  statement:
+    fr: |
+      Un développeur protège son application ainsi, entièrement côté client :
+
+      ```c
+      if (serial_is_valid(user_serial))   // computed locally in the binary
+          enable_premium_features();
+      ```
+
+      1. Citez les deux techniques (vues en théorie) qui défont ce contrôle et expliquez pourquoi elles marchent.
+      2. Proposez un modèle qui résiste, en une ou deux phrases.
+    en: |
+      A developer protects their application like this, entirely client-side:
+
+      ```c
+      if (serial_is_valid(user_serial))   // computed locally in the binary
+          enable_premium_features();
+      ```
+
+      1. Name the two techniques (seen in theory) that defeat this check and explain why they work.
+      2. Propose a model that resists, in one or two sentences.
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      # 1. Two techniques, both working because the logic and decision are client-side:
+      #    - Patch: replace the conditional jump after serial_is_valid() with nop/je so
+      #      enable_premium_features() always runs, whatever the serial. One byte defeats it.
+      #    - Keygen: read serial_is_valid()'s formula with Ghidra and replay it in a small
+      #      program to generate accepted serials. The secret is in the shipped binary.
+
+      # 2. Resisting model: validate the licence on a SERVER the attacker does not control.
+      #    The server checks the key against its database and returns a short-lived, signed
+      #    entitlement; the client only verifies the signature with a public key it cannot forge.
+    note:
+      fr: "Patch et keygen réussissent parce que tout est côté client. Déplacer la validation vers un serveur, avec un jeton signé vérifié par clé publique, enlève cette prise à l'attaquant."
+      en: "Patch and keygen succeed because everything is client-side. Moving validation to a server, with a signed token verified by public key, removes that grip from the attacker."
+
+quiz:
+  - q:
+      fr: "À quoi revient « patcher » un contrôle de licence ?"
+      en: "What does 'patching' a licence check amount to?"
+    options:
+      fr:
+        - "Chiffrer le binaire pour le protéger"
+        - "Modifier l'instruction de décision (ex. le saut conditionnel) pour tout accepter"
+        - "Ajouter un mot de passe au programme"
+        - "Recompiler depuis le code source"
+      en:
+        - "Encrypting the binary to protect it"
+        - "Altering the decision instruction (e.g. the conditional jump) to accept everything"
+        - "Adding a password to the program"
+        - "Recompiling from the source code"
+    answer: 1
+    why:
+      fr: "Patcher modifie le saut conditionnel (ou le remplace par des `nop`) pour que la branche « refusé » ne soit jamais prise, donc tout est accepté."
+      en: "Patching alters the conditional jump (or replaces it with `nop`s) so the 'denied' branch is never taken, so everything is accepted."
+  - q:
+      fr: "Que fait un keygen ?"
+      en: "What does a keygen do?"
+    options:
+      fr:
+        - "Il reproduit la formule de validation pour générer des clés valides"
+        - "Il supprime la fonction de vérification du binaire"
+        - "Il chiffre les clés existantes"
+        - "Il ralentit le programme"
+      en:
+        - "It reproduces the validation formula to generate valid keys"
+        - "It deletes the verification function from the binary"
+        - "It encrypts existing keys"
+        - "It slows the program down"
+    answer: 0
+    why:
+      fr: "Un keygen ne modifie pas le programme : il rejoue la formule de validation (lisible dans le binaire) pour produire des clés acceptées."
+      en: "A keygen does not modify the program: it replays the validation formula (readable in the binary) to produce accepted keys."
+  - q:
+      fr: "Pourquoi un contrôle de licence purement côté client est-il fragile ?"
+      en: "Why is a purely client-side licence check fragile?"
+    options:
+      fr:
+        - "Parce que le client est trop lent"
+        - "Parce que les clés sont trop longues"
+        - "Parce que l'attaquant possède la machine qui exécute le test et peut l'observer et le modifier"
+        - "Parce que le C n'est pas sûr"
+      en:
+        - "Because the client is too slow"
+        - "Because the keys are too long"
+        - "Because the attacker owns the machine running the test and can observe and modify it"
+        - "Because C is not safe"
+    answer: 2
+    why:
+      fr: "La décision et la logique sont sur une machine contrôlée par l'attaquant : il peut les lire (Ghidra, gdb) et les patcher, donc aucun contrôle local n'a d'autorité réelle."
+      en: "The decision and logic are on a machine the attacker controls: they can read them (Ghidra, gdb) and patch them, so no local check has real authority."
+  - q:
+      fr: "L'obfuscation du code rend-elle un contrôle local incontournable ?"
+      en: "Does code obfuscation make a local check impossible to bypass?"
+    options:
+      fr:
+        - "Oui, elle rend l'analyse impossible"
+        - "Non, elle ne fait que ralentir l'analyse, sans la rendre impossible"
+        - "Oui, si on la combine avec un mot de passe"
+        - "Non, car elle efface la logique de licence"
+      en:
+        - "Yes, it makes analysis impossible"
+        - "No, it only slows analysis, without making it impossible"
+        - "Yes, if combined with a password"
+        - "No, because it erases the licence logic"
+    answer: 1
+    why:
+      fr: "L'obfuscation augmente le coût de l'analyse mais la logique reste présente et exécutée côté client : un analyste déterminé finit par la retrouver."
+      en: "Obfuscation raises the cost of analysis but the logic is still present and executed client-side: a determined analyst eventually recovers it."
+  - q:
+      fr: "Quel modèle neutralise à la fois le patch et le keygen ?"
+      en: "Which model neutralises both patch and keygen?"
+    options:
+      fr:
+        - "Un contrôle calculé plus complexe dans le binaire"
+        - "Davantage de sauts conditionnels"
+        - "Stocker la clé chiffrée dans le binaire"
+        - "Valider la licence côté serveur et ne renvoyer qu'un jeton signé vérifié par clé publique"
+      en:
+        - "A more complex computed check in the binary"
+        - "More conditional jumps"
+        - "Storing the key encrypted in the binary"
+        - "Validating the licence server-side and returning only a signed token verified by public key"
+    answer: 3
+    why:
+      fr: "Déplacer la décision et le secret vers le serveur retire la prise à l'attaquant : le client ne vérifie qu'une signature qu'il ne peut pas forger."
+      en: "Moving the decision and the secret to the server removes the attacker's grip: the client only verifies a signature it cannot forge."

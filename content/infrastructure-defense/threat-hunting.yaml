@@ -1,0 +1,430 @@
+description:
+  fr: "Chasser les menaces de façon proactive : hypothèses, IOC contre TTP, établir une ligne de base du normal, et traquer processus anormaux, beaconing et persistance en SQL."
+  en: "Hunting threats proactively: hypotheses, IOCs versus TTPs, baselining what is normal, and tracking abnormal processes, beaconing and persistence in SQL."
+duration: 35
+
+intro:
+  fr: |
+    La détection attend qu'une règle sonne. La **chasse aux menaces** (*threat hunting*) fait l'inverse :
+    l'analyste part **à la recherche** d'un attaquant que les alertes n'ont pas vu, en formulant une
+    hypothèse et en la vérifiant dans les données. On suppose que l'adversaire est **déjà entré** et on
+    cherche ses traces.
+
+    L'analogie : un garde-forestier ne reste pas à côté de l'alarme du chalet. Il parcourt la forêt à la
+    recherche d'empreintes, de branches cassées, d'un feu de camp éteint à la hâte — des signes de passage
+    que nul capteur n'a signalés. Pour les repérer, il doit d'abord connaître la forêt « normale » : quels
+    animaux, quels sentiers, quels bruits.
+
+    Dans cette leçon, vous allez apprendre à **formuler une hypothèse** de chasse, distinguer les **IOC**
+    (indicateurs de compromission, volatils) des **TTP** (tactiques, techniques et procédures, durables),
+    établir une **ligne de base** du comportement normal, puis chasser trois grands classiques — un
+    **processus enfant anormal** (un serveur web qui lance un shell), le **beaconing** (une machine qui
+    « rappelle » son serveur de commande à intervalle régulier) et la **persistance**. Les requêtes
+    s'exécutent sur une petite base d'événements SQLite que vous pouvez lancer. Chassez uniquement sur VOS
+    propres systèmes, ceux que vous êtes autorisé à examiner.
+  en: |
+    Detection waits for a rule to fire. **Threat hunting** does the opposite: the analyst goes **looking** for
+    an attacker the alerts missed, by forming a hypothesis and checking it against the data. You assume the
+    adversary is **already in** and search for their traces.
+
+    The analogy: a forest ranger does not sit next to the cabin alarm. They walk the forest looking for
+    footprints, broken branches, a campfire hastily put out — signs of passage no sensor reported. To spot
+    them, they must first know the "normal" forest: which animals, which trails, which sounds.
+
+    In this lesson you will learn to **form a hunting hypothesis**, tell **IOCs** (indicators of compromise,
+    volatile) from **TTPs** (tactics, techniques and procedures, durable), establish a **baseline** of normal
+    behavior, then hunt three classics — an **abnormal child process** (a web server spawning a shell),
+    **beaconing** (a machine that "calls home" to its command server at regular intervals) and
+    **persistence**. The queries run on a small SQLite event database you can execute. Hunt only on YOUR own
+    systems, the ones you are authorized to examine.
+
+sections:
+  - heading:
+      fr: "Hypothèses, IOC contre TTP"
+      en: "Hypotheses, IOCs versus TTPs"
+    body:
+      fr: |
+        Une chasse commence par une **hypothèse** testable : « si un attaquant a compromis le serveur web, il
+        a pu lancer un shell depuis le processus web ». On la traduit ensuite en requête sur les données.
+        L'hypothèse guide la chasse ; sans elle, on fouille au hasard.
+
+        On distingue deux natures d'indices :
+
+        | | IOC (indicateur de compromission) | TTP (tactiques, techniques, procédures) |
+        |---|---|---|
+        | Exemple | Une IP, un hash de fichier, un domaine | « Un service web qui lance un shell » |
+        | Durée de vie | Courte : l'attaquant change d'IP facilement | Longue : changer de méthode coûte cher |
+        | Détection | Correspondance exacte | Comportement, motif |
+        | Analogie | Le signalement d'une plaque précise | Le *mode opératoire* du cambrioleur |
+
+        Chasser sur les **TTP** est plus puissant que chasser sur les IOC : un attaquant jette une IP brûlée
+        en une seconde, mais changer de **comportement** (ne plus lancer de shell depuis le web) le ralentit
+        vraiment. C'est l'idée de la « pyramide de la douleur » : plus on détecte haut (TTP), plus on fait
+        mal à l'adversaire.
+      en: |
+        A hunt starts with a testable **hypothesis**: "if an attacker compromised the web server, they may
+        have spawned a shell from the web process". You then translate it into a query over the data. The
+        hypothesis guides the hunt; without it, you dig at random.
+
+        There are two kinds of clue:
+
+        | | IOC (indicator of compromise) | TTP (tactics, techniques, procedures) |
+        |---|---|---|
+        | Example | An IP, a file hash, a domain | "A web service spawning a shell" |
+        | Lifetime | Short: the attacker changes IP easily | Long: changing method is expensive |
+        | Detection | Exact match | Behavior, pattern |
+        | Analogy | A report of a specific plate | The burglar's *modus operandi* |
+
+        Hunting on **TTPs** is more powerful than hunting on IOCs: an attacker drops a burned IP in a second,
+        but changing their **behavior** (no longer spawning a shell from the web) genuinely slows them down.
+        This is the "pyramid of pain": the higher you detect (TTPs), the more you hurt the adversary.
+  - heading:
+      fr: "La ligne de base : connaître le normal pour voir l'anormal"
+      en: "The baseline: know normal to see abnormal"
+    body:
+      fr: |
+        On ne repère l'anormal que si l'on connaît le **normal**. Établir une **ligne de base**
+        (*baselining*), c'est enregistrer le comportement habituel d'un système sain : quels processus
+        tournent, qui lance quoi, vers quelles destinations il se connecte, quelles tâches planifiées
+        existent. Tout écart devient un candidat à l'enquête.
+
+        Trois chasses classiques, toutes fondées sur un écart à la base :
+
+        1. **Processus enfant anormal** — un `nginx` ou un `php-fpm` qui lance `bash` n'est jamais normal : un
+           serveur web ne spawne pas de shell. C'est un signe fort d'exécution de code à distance.
+        2. **Beaconing** — un logiciel malveillant « rappelle » son serveur de commande (*C2*) à intervalle
+           **régulier**. Des connexions sortantes espacées de façon trop régulière trahissent cette cadence,
+           même si le trafic est chiffré.
+        3. **Persistance** — l'attaquant veut survivre à un redémarrage : nouvelle tâche cron, nouveau service
+           systemd, nouvelle clé SSH. Comparer les mécanismes d'auto-démarrage à la base révèle l'ajout.
+
+        Les exemples qui suivent chassent ces trois motifs en SQL sur une table d'événements. L'approche vaut
+        pour une enquête ponctuelle comme pour une chasse planifiée.
+      en: |
+        You only spot the abnormal if you know the **normal**. Establishing a **baseline** means recording the
+        usual behavior of a healthy system: which processes run, who launches what, which destinations it
+        connects to, which scheduled tasks exist. Any deviation becomes a candidate for investigation.
+
+        Three classic hunts, all based on a deviation from the baseline:
+
+        1. **Abnormal child process** — an `nginx` or `php-fpm` spawning `bash` is never normal: a web server
+           does not spawn shells. It is a strong sign of remote code execution.
+        2. **Beaconing** — malware "calls home" to its command server (*C2*) at **regular** intervals.
+           Outbound connections spaced too regularly betray this cadence, even if the traffic is encrypted.
+        3. **Persistence** — the attacker wants to survive a reboot: a new cron job, a new systemd service, a
+           new SSH key. Comparing the auto-start mechanisms to the baseline reveals the addition.
+
+        The examples below hunt these three patterns in SQL over an event table. The approach works for a
+        one-off investigation as well as for a scheduled hunt.
+
+examples:
+  - title:
+      fr: "Chasse : un serveur web qui lance un shell (SQLite)"
+      en: "Hunt: a web server spawning a shell (SQLite)"
+    file: hunt-process.sql
+    lang: sql
+    kind: secure
+    code: |
+      -- Runnable in the playground. Build a tiny process-event table, add rows
+      -- that mix normal activity with an attacker's shell, then hunt the pattern.
+      CREATE TABLE process_events (
+        ts     TEXT,
+        host   TEXT,
+        parent TEXT,
+        child  TEXT,
+        usr    TEXT
+      );
+
+      INSERT INTO process_events VALUES
+        ('10:00', 'web-01', 'systemd', 'nginx',     'root'),
+        ('10:01', 'web-01', 'nginx',   'nginx',     'www-data'),  -- worker: normal
+        ('10:05', 'web-01', 'sshd',    'bash',      'alice'),     -- interactive login: normal
+        ('10:07', 'web-01', 'nginx',   'bash',      'www-data'),  -- web spawns shell: SUSPICIOUS
+        ('10:08', 'web-01', 'nginx',   'sh',        'www-data'),  -- web spawns shell: SUSPICIOUS
+        ('10:10', 'web-01', 'cron',    'logrotate', 'root');      -- scheduled job: normal
+
+      -- Hypothesis: a web process (nginx/apache/php-fpm) that launches a shell
+      -- is remote code execution. Hunt exactly that TTP.
+      SELECT ts, parent, child, usr
+      FROM process_events
+      WHERE parent IN ('nginx', 'apache2', 'php-fpm')
+        AND child  IN ('bash', 'sh', 'dash', 'nc', 'python3')
+      ORDER BY ts;
+    output: |
+      10:07|nginx|bash|www-data
+      10:08|nginx|sh|www-data
+    note:
+      fr: "La requête ne chasse pas une IP (IOC) mais un **comportement** (TTP) : un serveur web qui lance un shell. Les deux lignes retournées sont les traces de l'attaquant, le reste est du bruit normal."
+      en: "The query hunts not an IP (IOC) but a **behavior** (TTP): a web server spawning a shell. The two returned rows are the attacker's traces; the rest is normal noise."
+
+  - title:
+      fr: "Chasse : détecter le beaconing par régularité (SQLite)"
+      en: "Hunt: detecting beaconing by regularity (SQLite)"
+    file: hunt-beacon.sql
+    lang: sql
+    kind: secure
+    code: |
+      -- Runnable. Record outbound connections (epoch seconds), then find any
+      -- destination contacted many times with a very regular interval = C2 beacon.
+      CREATE TABLE network_events (
+        ts       INTEGER,
+        host     TEXT,
+        dest_ip  TEXT,
+        dest_port INTEGER
+      );
+
+      INSERT INTO network_events VALUES
+        (1000, 'web-01', '203.0.113.45', 443),  -- beacon every 60s below
+        (1060, 'web-01', '203.0.113.45', 443),
+        (1120, 'web-01', '203.0.113.45', 443),
+        (1180, 'web-01', '203.0.113.45', 443),
+        (1240, 'web-01', '203.0.113.45', 443),
+        (1300, 'web-01', '203.0.113.45', 443),
+        (1360, 'web-01', '203.0.113.45', 443),
+        (1420, 'web-01', '203.0.113.45', 443),
+        (1480, 'web-01', '203.0.113.45', 443),
+        (1540, 'web-01', '203.0.113.45', 443),
+        (1005, 'web-01', '198.51.100.10', 443),  -- one-off: normal
+        (1200, 'web-01', '198.51.100.11', 443),  -- two visits: normal
+        (1250, 'web-01', '198.51.100.11', 443);
+
+      -- A destination hit many times at an even average gap is a beacon candidate.
+      SELECT dest_ip,
+             COUNT(*)                          AS hits,
+             (MAX(ts) - MIN(ts)) / (COUNT(*) - 1) AS avg_gap_sec
+      FROM network_events
+      GROUP BY dest_ip
+      HAVING COUNT(*) >= 5
+      ORDER BY hits DESC;
+    output: |
+      203.0.113.45|10|60
+    note:
+      fr: "On agrège par destination : 10 connexions avec un intervalle moyen de 60 s trahissent un beaconing C2, là où les destinations légitimes n'apparaissent qu'une ou deux fois. La régularité est le signal, même en HTTPS."
+      en: "You aggregate by destination: 10 connections with a 60 s average gap betray C2 beaconing, whereas legitimate destinations appear only once or twice. Regularity is the signal, even over HTTPS."
+
+  - title:
+      fr: "Chasse : nouvelle persistance vs ligne de base (Python)"
+      en: "Hunt: new persistence vs baseline (Python)"
+    file: hunt_persistence.py
+    lang: python
+    kind: secure
+    code: |
+      # Self-contained and runnable. Compare the current auto-start items against a
+      # trusted baseline captured on a clean host. Anything NEW is persistence.
+      baseline = {
+          "cron: /usr/local/bin/backup.sh",
+          "cron: /usr/bin/certbot renew",
+          "systemd: nginx.service",
+          "systemd: ssh.service",
+      }
+
+      # What the host runs today (collected during the hunt).
+      current = {
+          "cron: /usr/local/bin/backup.sh",
+          "cron: /usr/bin/certbot renew",
+          "cron: /tmp/.update.sh",          # not in baseline -> suspicious
+          "systemd: nginx.service",
+          "systemd: ssh.service",
+          "systemd: ngnix-helper.service",  # typo-squatted name -> suspicious
+      }
+
+      new_items = sorted(current - baseline)
+      if new_items:
+          print("NEW persistence found (investigate):")
+          for item in new_items:
+              print("  -", item)
+      else:
+          print("No new persistence: matches baseline.")
+    output: |
+      NEW persistence found (investigate):
+        - cron: /tmp/.update.sh
+        - systemd: ngnix-helper.service
+    note:
+      fr: "La chasse est un simple **diff** avec la base : les deux ajouts (une tâche cron cachée dans `/tmp` et un service au nom usurpé) sautent aux yeux. Baseliner le normal rend l'anormal évident."
+      en: "The hunt is a plain **diff** against the baseline: the two additions (a cron job hidden in `/tmp` and a typo-squatted service) stand out. Baselining normal makes abnormal obvious."
+
+  - title:
+      fr: "Collecter la persistance réelle avec osquery"
+      en: "Collecting real persistence with osquery"
+    file: collect-autostart.sql
+    lang: sql
+    kind: neutral
+    code: |
+      -- Run on a real host with osqueryi (not the browser). osquery exposes the
+      -- system as SQL tables, so you can snapshot auto-start items as a baseline
+      -- and re-run later to diff against it.
+      -- Usage: osqueryi --json < collect-autostart.sql
+      SELECT 'cron' AS kind, command AS item FROM crontab
+      UNION ALL
+      SELECT 'systemd' AS kind, name AS item
+      FROM systemd_units
+      WHERE source_path LIKE '%/etc/systemd/%'
+      ORDER BY kind, item;
+    output: |
+      [
+        {"kind":"cron","item":"/usr/local/bin/backup.sh"},
+        {"kind":"systemd","item":"nginx.service"},
+        {"kind":"systemd","item":"ssh.service"}
+      ]
+    note:
+      fr: "osquery produit la liste réelle des mécanismes d'auto-démarrage sous forme de table SQL. On la capture une fois comme ligne de base, puis on la rejoue pour détecter tout ajout de persistance."
+      en: "osquery produces the real list of auto-start mechanisms as a SQL table. You capture it once as a baseline, then re-run it to detect any added persistence."
+
+mistake:
+  fr: |
+    **Chasser uniquement sur des IOC et appeler ça du threat hunting.**
+
+    Charger une liste d'IP et de hashs connus puis chercher une correspondance exacte, c'est utile mais ce
+    n'est pas de la chasse : c'est de la détection de signatures, et l'attaquant change d'IP en une seconde.
+    La vraie chasse part d'une **hypothèse** sur un **comportement** (TTP) et cherche l'écart à la ligne de
+    base, même sans IOC connu. Autre piège : chasser sans connaître le normal. Sans ligne de base, on ne sait
+    pas distinguer un processus légitime d'un intrus, et chaque résultat devient un faux positif ingérable.
+  en: |
+    **Hunting only on IOCs and calling it threat hunting.**
+
+    Loading a list of known IPs and hashes then searching for an exact match is useful, but it is not
+    hunting: it is signature detection, and the attacker changes IP in a second. Real hunting starts from a
+    **hypothesis** about a **behavior** (TTP) and looks for the deviation from the baseline, even with no
+    known IOC. Another trap: hunting without knowing normal. With no baseline you cannot tell a legitimate
+    process from an intruder, and every result becomes an unmanageable false positive.
+
+bestPractice:
+  fr: |
+    - **Partir d'une hypothèse** testable (« le web a lancé un shell ») et la traduire en requête.
+    - **Chasser les TTP, pas seulement les IOC** : le comportement est durable, l'IP est jetable.
+    - **Établir une ligne de base** du normal (processus, connexions, auto-démarrage) avant de chasser.
+    - **Traquer les classiques** : processus enfant anormal, beaconing régulier, persistance ajoutée.
+    - **Documenter chaque chasse** : hypothèse, requête, résultat — pour la rejouer et en faire une règle.
+    - **Chasser seulement sur ses propres systèmes**, ceux que l'on est autorisé à examiner.
+  en: |
+    - **Start from a testable hypothesis** ("the web spawned a shell") and translate it into a query.
+    - **Hunt TTPs, not only IOCs**: behavior is durable, the IP is disposable.
+    - **Establish a baseline** of normal (processes, connections, auto-start) before hunting.
+    - **Track the classics**: abnormal child process, regular beaconing, added persistence.
+    - **Document every hunt**: hypothesis, query, result — so you can replay it and turn it into a rule.
+    - **Hunt only on your own systems**, the ones you are authorized to examine.
+
+exercise:
+  statement:
+    fr: |
+      Vous soupçonnez qu'un hôte est infecté par un logiciel qui « rappelle » son serveur de commande.
+      Formulez l'**hypothèse** de chasse correspondante, puis écrivez une requête SQLite sur la table
+      `network_events` (colonnes `ts` en secondes, `host`, `dest_ip`, `dest_port`) qui remonte les
+      destinations contactées au moins 8 fois. Expliquez pourquoi la **régularité** compte plus que le volume.
+    en: |
+      You suspect a host is infected by software that "calls home" to its command server. State the matching
+      hunting **hypothesis**, then write a SQLite query on the `network_events` table (columns `ts` in
+      seconds, `host`, `dest_ip`, `dest_port`) returning destinations contacted at least 8 times. Explain why
+      **regularity** matters more than volume.
+  solution:
+    file: solution.sql
+    lang: sql
+    code: |
+      -- Hypothesis: a C2 beacon contacts one external IP repeatedly at a steady
+      -- interval. Surface high-frequency destinations and their average gap.
+      SELECT dest_ip,
+             COUNT(*)                             AS hits,
+             (MAX(ts) - MIN(ts)) / (COUNT(*) - 1) AS avg_gap_sec
+      FROM network_events
+      GROUP BY dest_ip
+      HAVING COUNT(*) >= 8
+      ORDER BY avg_gap_sec ASC;
+
+      -- Regularity > volume: a busy site (CDN, updates) is hit often but at
+      -- irregular, human-driven times. A beacon's gaps are nearly constant, so a
+      -- low and *stable* avg_gap_sec is the real tell, even over encrypted 443.
+    note:
+      fr: "On agrège par destination et on calcule l'intervalle moyen. Un intervalle bas **et régulier** signe le beaconing ; un site populaire est contacté souvent mais à des moments irréguliers, dictés par l'humain."
+      en: "You aggregate by destination and compute the average interval. A low **and regular** gap signs beaconing; a popular site is hit often but at irregular, human-driven times."
+
+quiz:
+  - q:
+      fr: "Qu'est-ce qui distingue la chasse aux menaces de la détection par alertes ?"
+      en: "What distinguishes threat hunting from alert-based detection?"
+    options:
+      fr:
+        - "Elle part d'une hypothèse et cherche proactivement un attaquant que les alertes n'ont pas vu"
+        - "Elle attend passivement qu'une règle se déclenche"
+        - "Elle remplace totalement les pare-feu"
+        - "Elle ne fonctionne que sans aucun journal"
+      en:
+        - "It starts from a hypothesis and proactively looks for an attacker the alerts missed"
+        - "It passively waits for a rule to fire"
+        - "It fully replaces firewalls"
+        - "It only works with no logs at all"
+    answer: 0
+    why:
+      fr: "La chasse est proactive : on suppose l'attaquant déjà présent et on vérifie une hypothèse dans les données, au lieu d'attendre une alerte."
+      en: "Hunting is proactive: you assume the attacker is already in and test a hypothesis against the data, instead of waiting for an alert."
+  - q:
+      fr: "Pourquoi chasser sur les TTP est-il plus efficace que sur les IOC ?"
+      en: "Why is hunting on TTPs more effective than on IOCs?"
+    options:
+      fr:
+        - "Parce que les TTP sont plus faciles à taper au clavier"
+        - "Parce qu'un comportement est durable alors qu'une IP est jetée en une seconde"
+        - "Parce que les IOC n'existent pas vraiment"
+        - "Parce que les TTP désactivent le malware"
+      en:
+        - "Because TTPs are easier to type"
+        - "Because a behavior is durable while an IP is dropped in a second"
+        - "Because IOCs do not really exist"
+        - "Because TTPs disable the malware"
+    answer: 1
+    why:
+      fr: "Un attaquant change d'IP ou de hash instantanément (IOC volatils) ; changer de comportement (TTP) coûte cher, donc détecter haut dans la pyramide fait plus mal."
+      en: "An attacker changes IP or hash instantly (volatile IOCs); changing behavior (TTP) is expensive, so detecting high in the pyramid hurts more."
+  - q:
+      fr: "Pourquoi un `nginx` qui lance `bash` est-il un signal fort ?"
+      en: "Why is an `nginx` process spawning `bash` a strong signal?"
+    options:
+      fr:
+        - "Parce que bash est un logiciel payant"
+        - "Parce que nginx a besoin de bash pour démarrer"
+        - "Parce que cela accélère le serveur"
+        - "Parce qu'un serveur web ne lance normalement jamais de shell : c'est un signe d'exécution de code à distance"
+      en:
+        - "Because bash is paid software"
+        - "Because nginx needs bash to start"
+        - "Because it speeds up the server"
+        - "Because a web server normally never spawns a shell: it signals remote code execution"
+    answer: 3
+    why:
+      fr: "Un serveur web n'a aucune raison légitime de lancer un shell ; cette relation parent/enfant anormale trahit une exécution de code par un attaquant."
+      en: "A web server has no legitimate reason to launch a shell; this abnormal parent/child relationship betrays code execution by an attacker."
+  - q:
+      fr: "Dans la détection du beaconing, quel signal compte le plus ?"
+      en: "In beaconing detection, which signal matters most?"
+    options:
+      fr:
+        - "La couleur du paquet"
+        - "La régularité de l'intervalle entre connexions vers une même destination"
+        - "La température du serveur distant"
+        - "Le nom du navigateur"
+      en:
+        - "The color of the packet"
+        - "The regularity of the interval between connections to one destination"
+        - "The remote server's temperature"
+        - "The browser name"
+    answer: 1
+    why:
+      fr: "Un C2 rappelle à cadence fixe : des connexions espacées trop régulièrement trahissent le beaconing, même en trafic chiffré où le contenu est invisible."
+      en: "A C2 calls home at a fixed cadence: connections spaced too regularly betray beaconing, even over encrypted traffic where the content is invisible."
+  - q:
+      fr: "Pourquoi établir une ligne de base avant de chasser ?"
+      en: "Why establish a baseline before hunting?"
+    options:
+      fr:
+        - "Pour supprimer tous les journaux"
+        - "Pour désactiver les alertes"
+        - "Pour pouvoir distinguer le normal de l'anormal et éviter des faux positifs ingérables"
+        - "Pour chiffrer le trafic réseau"
+      en:
+        - "To delete all logs"
+        - "To disable alerts"
+        - "To tell normal from abnormal and avoid unmanageable false positives"
+        - "To encrypt network traffic"
+    answer: 2
+    why:
+      fr: "Sans connaître le comportement normal (processus, connexions, auto-démarrage), on ne peut pas repérer l'écart qui trahit l'intrus ; la base rend l'anormal visible."
+      en: "Without knowing normal behavior (processes, connections, auto-start), you cannot spot the deviation that betrays the intruder; the baseline makes abnormal visible."

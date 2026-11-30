@@ -1,0 +1,406 @@
+description:
+  fr: "Réunir red et blue : rejouer en lab autorisé chaque attaque du module, vérifier qu'une détection existe, utiliser Atomic Red Team et tenir une matrice de couverture en detection-as-code."
+  en: "Bringing red and blue together: replaying each module attack in an authorized lab, verifying a detection exists, using Atomic Red Team and keeping a coverage matrix as detection-as-code."
+duration: 35
+
+intro:
+  fr: |
+    L'équipe **rouge** attaque, l'équipe **bleue** défend. Trop souvent elles travaillent dos à dos : le rouge
+    trouve des failles, le bleu ne sait pas si ses détections les auraient vues. Le **purple team** les fait
+    travailler **ensemble** : on rejoue une attaque connue, en lab, et on vérifie **immédiatement** que la
+    détection correspondante se déclenche. Si elle sonne, la couverture est prouvée ; si elle reste muette,
+    on vient de trouver un angle mort à combler.
+
+    L'analogie : un exercice d'évacuation incendie. On ne attend pas le vrai feu pour découvrir que l'alarme
+    du 3e étage est en panne. On déclenche un exercice contrôlé, on observe quelles alarmes sonnent, et on
+    répare celles qui sont restées silencieuses. Le purple team est cet exercice, appliqué aux attaques de
+    tout le module.
+
+    Dans cette leçon, vous allez organiser la **boucle rouge-bleu**, découvrir **Atomic Red Team** (une
+    bibliothèque de petits tests d'attaque reproductibles, reliés à MITRE ATT&CK), lancer un **test atomique**
+    sur votre propre lab, vérifier que l'alerte se déclenche, et tenir une **matrice de couverture** (attaque
+    → détection) gérée comme du code (*detection-as-code*). Règle absolue : on ne rejoue une attaque que sur
+    **son propre laboratoire**, sur des machines que l'on possède et que l'on est explicitement autorisé à
+    tester — jamais sur un système tiers.
+  en: |
+    The **red** team attacks, the **blue** team defends. Too often they work back to back: red finds flaws,
+    blue has no idea whether its detections would have caught them. **Purple teaming** makes them work
+    **together**: you replay a known attack, in the lab, and verify **immediately** that the matching
+    detection fires. If it rings, coverage is proven; if it stays silent, you have just found a blind spot to
+    close.
+
+    The analogy: a fire drill. You do not wait for the real fire to discover that the third-floor alarm is
+    broken. You trigger a controlled drill, watch which alarms sound, and fix the ones that stayed silent.
+    Purple teaming is that drill, applied to the whole module's attacks.
+
+    In this lesson you will organize the **red-blue loop**, discover **Atomic Red Team** (a library of small,
+    reproducible attack tests tied to MITRE ATT&CK), run an **atomic test** on your own lab, verify the alert
+    fires, and keep a **coverage matrix** (attack → detection) managed like code (*detection-as-code*).
+    Absolute rule: you replay an attack only on **your own lab**, on machines you own and are explicitly
+    authorized to test — never on a third-party system.
+
+sections:
+  - heading:
+      fr: "La boucle purple : rejouer et vérifier"
+      en: "The purple loop: replay and verify"
+    body:
+      fr: |
+        Le purple team est une **boucle** courte et répétable, pas une équipe de plus :
+
+        1. **Choisir une technique** du module (ex. force brute SSH, `T1110`) et son résultat attendu.
+        2. **Rejouer** l'attaque de façon contrôlée et bornée, sur le lab, avec un test reproductible.
+        3. **Observer** le SIEM : la détection correspondante s'est-elle déclenchée ?
+        4. **Conclure** : couverte (l'alerte sonne) ou angle mort (silence).
+        5. **Corriger** : écrire ou régler la règle manquante, puis rejouer pour confirmer.
+
+        Cette boucle transforme une liste d'attaques en une **matrice de couverture** vivante. Elle répond à
+        la seule question qui compte vraiment pour le défenseur : « si cette attaque m'arrive demain, est-ce
+        que je la verrai ? ». Tant qu'on ne l'a pas rejouée, on ne connaît pas la réponse — une règle écrite
+        n'est pas une règle **testée**.
+
+        Le rejeu doit rester **sûr** : on utilise des tests bornés, bénins, sans impact destructeur, et
+        strictement sur ses propres machines de lab. L'objectif n'est pas de « pirater » mais de **produire la
+        télémétrie** que la détection est censée capter.
+      en: |
+        Purple teaming is a short, repeatable **loop**, not one more team:
+
+        1. **Pick a technique** from the module (e.g. SSH brute force, `T1110`) and its expected outcome.
+        2. **Replay** the attack in a controlled, bounded way, on the lab, with a reproducible test.
+        3. **Observe** the SIEM: did the matching detection fire?
+        4. **Conclude**: covered (the alert rings) or blind spot (silence).
+        5. **Fix**: write or tune the missing rule, then replay to confirm.
+
+        This loop turns a list of attacks into a living **coverage matrix**. It answers the only question that
+        truly matters to the defender: "if this attack hits me tomorrow, will I see it?". Until you have
+        replayed it, you do not know the answer — a written rule is not a **tested** rule.
+
+        The replay must stay **safe**: you use bounded, benign tests with no destructive impact, strictly on
+        your own lab machines. The goal is not to "hack" but to **produce the telemetry** the detection is
+        meant to catch.
+  - heading:
+      fr: "Atomic Red Team, matrice de couverture et detection-as-code"
+      en: "Atomic Red Team, coverage matrix and detection-as-code"
+    body:
+      fr: |
+        **Atomic Red Team** est une bibliothèque libre de petits tests — les *atomics* — chacun reproduisant
+        **une** technique MITRE ATT&CK précise avec une commande documentée et un nettoyage. Au lieu d'écrire
+        soi-même chaque rejeu, on exécute l'atomic correspondant (ex. l'atomic de `T1110` génère des échecs
+        d'authentification), on vérifie l'alerte, puis on passe à la technique suivante. Chaque atomic est
+        borné et conçu pour le test, pas pour nuire.
+
+        Les résultats se consignent dans une **matrice de couverture** : une ligne par technique, avec son
+        identifiant ATT&CK, la règle de détection censée la voir, et l'état (couverte / angle mort). Cette
+        matrice rend la défense **mesurable** : on sait exactement ce qu'on voit et ce qu'on ne voit pas.
+
+        Enfin, on gère les règles comme du code — **detection-as-code**. Les règles Sigma vivent dans un dépôt
+        Git, passent en revue, et une **intégration continue** (CI) les valide à chaque modification. On peut
+        même relier un atomic à sa règle pour que la CI rejoue l'attaque et confirme que l'alerte se déclenche
+        encore. Une détection devient alors un artefact versionné, testé et non régressif, exactement comme du
+        code applicatif.
+      en: |
+        **Atomic Red Team** is a free library of small tests — the *atomics* — each reproducing **one**
+        precise MITRE ATT&CK technique with a documented command and a cleanup. Instead of writing each replay
+        yourself, you run the matching atomic (e.g. the `T1110` atomic generates authentication failures),
+        verify the alert, then move to the next technique. Each atomic is bounded and built for testing, not
+        to cause harm.
+
+        Results go into a **coverage matrix**: one row per technique, with its ATT&CK ID, the detection rule
+        meant to see it, and the status (covered / blind spot). This matrix makes the defense **measurable**:
+        you know exactly what you see and what you do not.
+
+        Finally, you manage rules as code — **detection-as-code**. Sigma rules live in a Git repository, go
+        through review, and a **continuous integration** (CI) pipeline validates them on every change. You can
+        even tie an atomic to its rule so CI replays the attack and confirms the alert still fires. A
+        detection then becomes a versioned, tested, non-regressing artifact, exactly like application code.
+
+examples:
+  - title:
+      fr: "Test atomique : rejouer une force brute SSH (lab)"
+      en: "Atomic test: replay an SSH brute force (lab)"
+    file: atomic-t1110.sh
+    lang: bash
+    kind: secure
+    code: |
+      #!/usr/bin/env bash
+      # AUTHORIZATION: run ONLY against your own lab host (localhost here). This is
+      # a bounded, benign replay of MITRE T1110 to test your detection, not an attack
+      # on anyone else. It just produces 'Failed password' telemetry, then stops.
+      set -u
+      TARGET=localhost
+      ATTEMPTS=12
+
+      for i in $(seq 1 \"$ATTEMPTS\"); do
+        # Deliberately wrong password -> sshd logs a failed login. No account is
+        # locked out because this is your own disposable lab test user.
+        sshpass -p \"wrong-$i\" ssh \
+          -o PreferredAuthentications=password \
+          -o StrictHostKeyChecking=no \
+          -o ConnectTimeout=3 \
+          labtester@\"$TARGET\" true 2>/dev/null || true
+      done
+
+      echo \"Replayed $ATTEMPTS failed logins against $TARGET - now verify the alert.\"
+    output: |
+      Replayed 12 failed logins against localhost - now verify the alert.
+      # /var/log/auth.log now shows 12 'Failed password for labtester' lines,
+      # which should trip the T1110 Sigma rule (>= 10 failures in 2 minutes).
+    note:
+      fr: "Le test reproduit la force brute **sur son propre lab** (`localhost`) de façon bornée : il génère juste la télémétrie d'échecs. On vérifie ensuite que la règle `T1110` sonne. Jamais sur un système tiers."
+      en: "The test reproduces the brute force **on your own lab** (`localhost`) in a bounded way: it just generates the failure telemetry. You then verify the `T1110` rule fires. Never against a third-party system."
+
+  - title:
+      fr: "Matrice de couverture : attaque → détection"
+      en: "Coverage matrix: attack → detection"
+    file: coverage-matrix.md
+    lang: markdown
+    kind: neutral
+    code: |
+      # Purple-team coverage matrix. One row per module attack. Re-run after each
+      # purple exercise. A blind spot is a detection to write before the next round.
+
+      | Module attack            | MITRE ID  | Detection rule            | Status     |
+      |--------------------------|-----------|---------------------------|------------|
+      | SSH brute force          | T1110     | ssh-bruteforce.yml        | Covered    |
+      | Web RCE -> shell spawn   | T1059     | web-shell-spawn.yml       | Covered    |
+      | SUID / sudo escalation   | T1548     | sudo-shell-escape.yml     | Covered    |
+      | Scheduled-task persist.  | T1053.003 | new-cron-entry.yml        | Covered    |
+      | C2 beaconing             | T1071     | beacon-regular-interval   | Blind spot |
+      | Credential dumping       | T1003     | (none yet)                | Blind spot |
+
+      ## Next actions
+      - Write a beaconing detection and re-run the atomic to confirm it fires.
+      - Add a /etc/shadow read-access rule (auditd) for T1003, then verify.
+    note:
+      fr: "La matrice rend la couverture **mesurable** : quatre techniques sont vues, deux sont des angles morts. Ces trous deviennent la liste de travail du prochain cycle purple."
+      en: "The matrix makes coverage **measurable**: four techniques are seen, two are blind spots. Those gaps become the work list for the next purple cycle."
+
+  - title:
+      fr: "Detection-as-code : valider les règles en CI"
+      en: "Detection-as-code: validating rules in CI"
+    file: .github/workflows/detections.yml
+    lang: yaml
+    kind: secure
+    code: |
+      # Rules live in Git and are validated on every change, like application code.
+      # This pipeline lints each Sigma rule and checks its MITRE tag is present.
+      name: detections-ci
+      on:
+        pull_request:
+          paths:
+            - 'detections/**.yml'
+      jobs:
+        validate:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - name: Install Sigma tooling
+              run: pip install sigma-cli==1.0.4
+            - name: Lint and convert every rule
+              run: |
+                # Fails the PR if any rule is malformed or cannot convert.
+                for rule in detections/*.yml; do
+                  echo \"Checking $rule\"
+                  sigma check \"$rule\"
+                  sigma convert -t es_qs \"$rule\" > /dev/null
+                done
+            - name: Require a MITRE ATT&CK tag on each rule
+              run: |
+                # A rule with no attack.* tag has no measurable coverage.
+                for rule in detections/*.yml; do
+                  grep -q 'attack\\.' \"$rule\" || { echo \"$rule missing ATT&CK tag\"; exit 1; }
+                done
+    note:
+      fr: "Chaque règle Sigma est vérifiée, convertie et doit porter un tag MITRE à chaque pull request. La détection devient un artefact versionné, revu et non régressif, comme du code applicatif."
+      en: "Each Sigma rule is checked, converted and must carry a MITRE tag on every pull request. The detection becomes a versioned, reviewed, non-regressing artifact, like application code."
+
+  - title:
+      fr: "Vérifier que la détection s'est bien déclenchée"
+      en: "Verifying the detection actually fired"
+    file: verify-detection.sh
+    lang: bash
+    kind: secure
+    code: |
+      #!/usr/bin/env bash
+      # Close the purple loop: after the atomic test, confirm the SIEM raised the
+      # alert. Query the detection index for the rule id in the last 5 minutes.
+      set -euo pipefail
+      RULE_ID=\"ssh-bruteforce\"
+      SINCE=\"now-5m\"
+
+      # Ask the SIEM API whether an alert for this rule fired recently.
+      count=$(curl -s \"https://siem.internal/api/alerts/count\" \
+        --get --data-urlencode \"rule=$RULE_ID\" --data-urlencode \"since=$SINCE\")
+
+      if [ \"$count\" -gt 0 ]; then
+        echo \"COVERED: $RULE_ID fired ($count alert(s)) - detection works.\"
+      else
+        echo \"BLIND SPOT: $RULE_ID did not fire - fix the rule and replay.\"
+        exit 1
+      fi
+    output: |
+      COVERED: ssh-bruteforce fired (1 alert(s)) - detection works.
+    note:
+      fr: "On ferme la boucle : le test atomique a produit la télémétrie, et cette vérification confirme que l'alerte a sonné. « Couverte » n'est prouvé qu'après ce contrôle automatisé, pas sur la foi d'une règle écrite."
+      en: "You close the loop: the atomic test produced the telemetry, and this check confirms the alert rang. \"Covered\" is proven only after this automated check, not on the faith of a written rule."
+
+mistake:
+  fr: |
+    **Considérer une règle « écrite » comme une règle « qui marche ».**
+
+    Beaucoup d'équipes accumulent des centaines de règles de détection sans jamais les rejouer. Le jour de
+    l'attaque, on découvre qu'une règle avait un champ mal nommé, un seuil jamais atteint, ou qu'elle ne
+    recevait pas les bons logs — et l'alerte n'est jamais venue. Le purple team existe précisément pour ça :
+    rejouer chaque attaque en lab et **vérifier** que la détection se déclenche vraiment. Une couverture non
+    testée est une couverture **supposée**, et une supposition ne protège personne. Autre erreur grave :
+    rejouer une attaque hors de son propre lab, sur un système que l'on n'est pas autorisé à tester.
+  en: |
+    **Treating a "written" rule as a "working" rule.**
+
+    Many teams pile up hundreds of detection rules without ever replaying them. On the day of the attack, you
+    discover a rule had a mis-named field, a threshold never reached, or that it was not receiving the right
+    logs — and the alert never came. Purple teaming exists precisely for this: replay each attack in the lab
+    and **verify** the detection truly fires. Untested coverage is **assumed** coverage, and an assumption
+    protects no one. Another serious mistake: replaying an attack outside your own lab, on a system you are
+    not authorized to test.
+
+bestPractice:
+  fr: |
+    - **Fermer la boucle** : rejouer l'attaque, observer le SIEM, conclure couverte ou angle mort, corriger, rejouer.
+    - **Utiliser des tests bornés et bénins** (Atomic Red Team) qui produisent la télémétrie sans effet destructeur.
+    - **Tenir une matrice de couverture** attaque → détection, avec identifiant MITRE ATT&CK et statut.
+    - **Gérer les détections comme du code** : dépôt Git, revue, CI qui valide et, idéalement, rejoue les atomics.
+    - **Prouver, pas supposer** : « couverte » n'est vrai qu'après vérification automatisée que l'alerte sonne.
+    - **Rejouer uniquement sur son propre lab**, sur des machines possédées et explicitement autorisées.
+  en: |
+    - **Close the loop**: replay the attack, watch the SIEM, conclude covered or blind spot, fix, replay.
+    - **Use bounded, benign tests** (Atomic Red Team) that produce telemetry with no destructive effect.
+    - **Keep a coverage matrix** attack → detection, with the MITRE ATT&CK ID and a status.
+    - **Manage detections as code**: Git repo, review, CI that validates and ideally replays the atomics.
+    - **Prove, do not assume**: "covered" is true only after an automated check that the alert fires.
+    - **Replay only on your own lab**, on machines you own and are explicitly authorized to test.
+
+exercise:
+  statement:
+    fr: |
+      Votre matrice de couverture indique « angle mort » pour le **beaconing C2** (`T1071`). Décrivez le cycle
+      purple complet pour transformer cet angle mort en « couvert » : comment rejouer l'attaque **sur votre
+      lab**, quelle détection écrire, et comment **prouver** qu'elle fonctionne.
+    en: |
+      Your coverage matrix shows "blind spot" for **C2 beaconing** (`T1071`). Describe the full purple cycle
+      to turn this blind spot into "covered": how to replay the attack **on your lab**, which detection to
+      write, and how to **prove** it works.
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      # 1) Replay (your own lab only):
+      #    On a disposable lab host, run a benign beacon that connects to a lab
+      #    collector you control every 60s for 10 minutes. No third-party target.
+
+      # 2) Write the detection:
+      #    A rule that flags a destination contacted many times at a near-constant
+      #    interval (group by dest_ip, count >= 8, low and stable average gap).
+      #    Tag it attack.t1071 so it counts toward coverage.
+
+      # 3) Prove it works:
+      #    After the replay, query the SIEM: did the beacon rule fire in the last
+      #    10 minutes? If yes -> flip the matrix row to 'Covered'. If no -> tune
+      #    the threshold/window and replay until the alert reliably fires.
+
+      # 4) Lock it in:
+      #    Commit the rule to the detections repo; CI validates it on every change.
+    note:
+      fr: "On rejoue le beaconing sur son propre lab, on écrit la règle fondée sur la régularité, puis on **vérifie** que l'alerte sonne avant de passer la ligne à « couvert » et de la verrouiller en CI."
+      en: "You replay the beaconing on your own lab, write the regularity-based rule, then **verify** the alert fires before flipping the row to \"covered\" and locking it in CI."
+
+quiz:
+  - q:
+      fr: "Quel est le but principal d'un exercice purple team ?"
+      en: "What is the main goal of a purple team exercise?"
+    options:
+      fr:
+        - "Remplacer définitivement l'équipe bleue par l'équipe rouge"
+        - "Rejouer une attaque et vérifier que la détection correspondante se déclenche"
+        - "Attaquer des systèmes tiers sans autorisation"
+        - "Supprimer toutes les règles de détection"
+      en:
+        - "Permanently replacing the blue team with the red team"
+        - "Replaying an attack and verifying the matching detection fires"
+        - "Attacking third-party systems without authorization"
+        - "Deleting all detection rules"
+    answer: 1
+    why:
+      fr: "Le purple team fait travailler rouge et bleu ensemble : on rejoue une attaque et on confirme que la détection sonne, transformant une couverture supposée en couverture prouvée."
+      en: "Purple teaming makes red and blue work together: you replay an attack and confirm the detection fires, turning assumed coverage into proven coverage."
+  - q:
+      fr: "Qu'est-ce qu'Atomic Red Team ?"
+      en: "What is Atomic Red Team?"
+    options:
+      fr:
+        - "Un pare-feu matériel"
+        - "Un antivirus commercial"
+        - "Un algorithme de chiffrement"
+        - "Une bibliothèque de petits tests reproduisant des techniques MITRE ATT&CK précises"
+      en:
+        - "A hardware firewall"
+        - "A commercial antivirus"
+        - "An encryption algorithm"
+        - "A library of small tests reproducing precise MITRE ATT&CK techniques"
+    answer: 3
+    why:
+      fr: "Atomic Red Team fournit des tests bornés (*atomics*), chacun rejouant une technique ATT&CK documentée, pour produire la télémétrie et vérifier la détection."
+      en: "Atomic Red Team provides bounded tests (*atomics*), each replaying one documented ATT&CK technique, to produce telemetry and verify detection."
+  - q:
+      fr: "Pourquoi une règle de détection « écrite » ne suffit-elle pas ?"
+      en: "Why is a \"written\" detection rule not enough?"
+    options:
+      fr:
+        - "Parce qu'elle peut avoir un champ erroné, un seuil jamais atteint ou ne pas recevoir les bons logs, et ne jamais sonner"
+        - "Parce que les règles sont toujours parfaites"
+        - "Parce qu'une règle écrite ralentit le serveur"
+        - "Parce que les règles doivent rester secrètes"
+      en:
+        - "Because it may have a wrong field, a threshold never reached or not receive the right logs, and never fire"
+        - "Because rules are always perfect"
+        - "Because a written rule slows the server"
+        - "Because rules must stay secret"
+    answer: 0
+    why:
+      fr: "Tant qu'on ne l'a pas rejouée, on ignore si la règle fonctionne : seule la vérification après rejeu prouve qu'elle se déclenche réellement."
+      en: "Until you replay it, you do not know if the rule works: only verification after a replay proves it actually fires."
+  - q:
+      fr: "Où doit-on rejouer les attaques lors d'un exercice purple ?"
+      en: "Where should attacks be replayed during a purple exercise?"
+    options:
+      fr:
+        - "Sur n'importe quel serveur trouvé sur Internet"
+        - "Sur les systèmes d'un concurrent"
+        - "Uniquement sur son propre lab, sur des machines possédées et explicitement autorisées"
+        - "Sur des systèmes de production sans prévenir personne"
+      en:
+        - "On any server found on the Internet"
+        - "On a competitor's systems"
+        - "Only on your own lab, on machines you own and are explicitly authorized to test"
+        - "On production systems without telling anyone"
+    answer: 2
+    why:
+      fr: "Le rejeu d'attaque ne se fait que sur son propre laboratoire, sur des machines possédées et autorisées ; tester un système tiers sans autorisation est illégal."
+      en: "Attack replay happens only on your own lab, on machines you own and are authorized to test; testing a third-party system without authorization is illegal."
+  - q:
+      fr: "Qu'apporte le detection-as-code ?"
+      en: "What does detection-as-code bring?"
+    options:
+      fr:
+        - "Il supprime le besoin de toute détection"
+        - "Il met les règles en Git, les fait réviser et les valide en CI, comme du code applicatif"
+        - "Il chiffre les journaux du serveur"
+        - "Il désactive MITRE ATT&CK"
+      en:
+        - "It removes the need for any detection"
+        - "It puts rules in Git, has them reviewed and validates them in CI, like application code"
+        - "It encrypts the server logs"
+        - "It disables MITRE ATT&CK"
+    answer: 1
+    why:
+      fr: "Le detection-as-code versionne les règles, les soumet à revue et à une CI qui les valide (et peut rejouer les atomics) : la détection devient un artefact testé et non régressif."
+      en: "Detection-as-code versions rules, puts them through review and a CI that validates them (and can replay the atomics): detection becomes a tested, non-regressing artifact."

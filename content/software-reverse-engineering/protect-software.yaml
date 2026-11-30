@@ -1,0 +1,402 @@
+description:
+  fr: "Protéger un logiciel pour de vrai : l'obfuscation ne fait que renchérir l'attaque, la licence se valide côté serveur, le binaire est signé et vérifié, et aucun secret ne vit chez le client."
+  en: "Protecting software for real: obfuscation only raises the attacker's cost, the licence is validated server-side, the binary is signed and verified, and no secret lives on the client."
+duration: 30
+
+intro:
+  fr: |
+    Les leçons précédentes ont montré une vérité inconfortable : tout ce qui est livré au client peut être **lu**
+    (Ghidra, `strings`), **observé** (gdb) et **modifié** (patch). Cette dernière leçon en tire les conséquences
+    défensives : comment protéger **réellement** un logiciel, et ce qui relève de la fausse sécurité.
+
+    L'analogie : vous ne sécurisez pas un coffre-fort en écrivant le code sur la porte en petit. La vraie sécurité,
+    c'est que l'autorisation d'ouvrir vienne d'ailleurs — d'une banque qui vérifie votre identité — et que le
+    coffre refuse d'obéir si on le trafique. On déplace la **confiance** hors de la portée de l'attaquant.
+
+    Vous verrez quatre principes : l'**obfuscation** ne fait que **renchérir** l'analyse (elle ne protège rien à
+    elle seule) ; la **licence se valide côté serveur**, avec des droits (*entitlements*) signés ; le binaire est
+    **signé et vérifié** pour détecter la falsification ; et **aucun secret exploitable** ne doit vivre dans le
+    client. Cadre : on illustre avec des contrôles et du code que l'on **possède**, pour apprendre à mieux
+    concevoir ses propres protections — jamais pour contourner celles d'autrui.
+  en: |
+    The previous lessons showed an uncomfortable truth: anything shipped to the client can be **read** (Ghidra,
+    `strings`), **observed** (gdb) and **modified** (patch). This last lesson draws the defensive consequences:
+    how to **really** protect software, and what counts as false security.
+
+    The analogy: you do not secure a safe by writing the code on the door in small print. Real security is that
+    the authorisation to open comes from elsewhere — a bank that verifies your identity — and that the safe
+    refuses to obey if tampered with. You move the **trust** out of the attacker's reach.
+
+    You will see four principles: **obfuscation** only **raises** the cost of analysis (it protects nothing on its
+    own); the **licence is validated server-side**, with signed **entitlements**; the binary is **signed and
+    verified** to detect tampering; and **no usable secret** should live in the client. Scope: we illustrate with
+    checks and code we **own**, to learn to design our own protections better — never to bypass someone else's.
+
+sections:
+  - heading:
+      fr: "Ce qui ne protège pas (seul) : l'obfuscation et les secrets embarqués"
+      en: "What does not protect (alone): obfuscation and embedded secrets"
+    body:
+      fr: |
+        L'**obfuscation** rend le code volontairement illisible : noms absurdes, flux de contrôle emmêlé, chaînes
+        chiffrées déchiffrées à l'exécution. Elle a une utilité réelle — **augmenter le coût** et le temps d'une
+        analyse — mais ne change pas la nature du problème : le code s'exécute toujours sur la machine de
+        l'attaquant, donc il peut toujours être observé en dynamique (gdb) et finalement compris.
+
+        De même, **embarquer un secret** (clé d'API, clé de déchiffrement, mot de passe) dans le binaire ne le
+        cache pas : `strings` et Ghidra le retrouvent, et au pire gdb le capte au moment où il est utilisé.
+
+        | Mesure | Ce qu'elle apporte | Ce qu'elle n'apporte pas |
+        |---|---|---|
+        | Obfuscation | Coût et temps d'analyse en hausse | Une protection définitive |
+        | Secret embarqué | Rien de fiable | La confidentialité du secret |
+        | Chiffrement à clé locale | Ralentit la lecture statique | La clé est dans le binaire |
+
+        À retenir : ces techniques sont des **ralentisseurs**, utiles en complément, jamais la protection
+        principale. La question à se poser est toujours : *« si l'attaquant possède le binaire et le débogueur,
+        que reste-t-il de secret ? »*. La réponse doit être : **rien d'exploitable**.
+      en: |
+        **Obfuscation** makes the code deliberately unreadable: nonsense names, tangled control flow, encrypted
+        strings decrypted at runtime. It has real value — **raising the cost** and time of an analysis — but does
+        not change the nature of the problem: the code still runs on the attacker's machine, so it can always be
+        observed dynamically (gdb) and eventually understood.
+
+        Likewise, **embedding a secret** (API key, decryption key, password) in the binary does not hide it:
+        `strings` and Ghidra recover it, and at worst gdb catches it at the moment it is used.
+
+        | Measure | What it provides | What it does not provide |
+        |---|---|---|
+        | Obfuscation | Higher analysis cost and time | Definitive protection |
+        | Embedded secret | Nothing reliable | The secret's confidentiality |
+        | Local-key encryption | Slows static reading | The key is in the binary |
+
+        Remember: these techniques are **speed bumps**, useful as a complement, never the main protection. The
+        question to ask is always: *"if the attacker owns the binary and the debugger, what stays secret?"*. The
+        answer must be: **nothing usable**.
+  - heading:
+      fr: "Ce qui protège : licence côté serveur et binaire signé"
+      en: "What does protect: server-side licence and signed binary"
+    body:
+      fr: |
+        La protection solide repose sur deux idées qui **déplacent la confiance** hors du client.
+
+        **1. Valider la licence côté serveur.** Le client ne décide pas s'il est autorisé : il **demande** au
+        serveur, qui vérifie la clé dans sa base et renvoie un **droit d'usage** (*entitlement*) **signé** et à
+        courte durée de vie. Le client ne fait que **vérifier la signature** avec une **clé publique** ; il ne
+        peut pas la forger sans la clé privée, qui reste sur le serveur. Patch et keygen deviennent inopérants :
+        la décision et le secret ne sont plus chez l'attaquant.
+
+        **2. Signer et vérifier le binaire.** La **signature de code** (Authenticode sur Windows, codesign/notarisation
+        sur macOS, signature du paquet sous Linux) permet au système et aux utilisateurs de vérifier que
+        l'exécutable **n'a pas été modifié** depuis sa publication. Un binaire patché casse la signature, ce qui le
+        rend détectable et non exécutable sous une politique stricte.
+
+        On ajoute des mesures **anti-tamper** (détecter un débogueur, vérifier l'intégrité en mémoire) comme
+        couches **complémentaires**. Mais l'ossature reste : **autorité côté serveur + intégrité vérifiable**.
+        Tout le reste ne fait que ralentir l'attaquant.
+      en: |
+        Solid protection rests on two ideas that **move trust** out of the client.
+
+        **1. Validate the licence server-side.** The client does not decide whether it is authorised: it **asks**
+        the server, which checks the key in its database and returns a **signed**, short-lived **entitlement**. The
+        client only **verifies the signature** with a **public key**; it cannot forge it without the private key,
+        which stays on the server. Patch and keygen become ineffective: the decision and the secret are no longer
+        on the attacker's side.
+
+        **2. Sign and verify the binary.** **Code signing** (Authenticode on Windows, codesign/notarisation on
+        macOS, package signing on Linux) lets the system and users verify that the executable **has not been
+        modified** since publication. A patched binary breaks the signature, which makes it detectable and
+        non-executable under a strict policy.
+
+        You add **anti-tamper** measures (detect a debugger, verify integrity in memory) as **complementary**
+        layers. But the backbone stays: **server-side authority + verifiable integrity**. Everything else only
+        slows the attacker down.
+
+examples:
+  - title:
+      fr: "Contrôle de licence côté client (vulnérable)"
+      en: "Client-side licence check (vulnerable)"
+    file: license_client.c
+    lang: c
+    kind: vulnerable
+    code: |
+      #include <stdio.h>
+      #include <string.h>
+
+      // VULNERABLE: the whole decision is in the client binary. It can be patched
+      // (flip the jump) or keygen'd (replay this formula). Shown to contrast with
+      // the secure server model below - analyse only software you own.
+      int license_ok(const char *key) {
+          // "Secret" embedded in the client: strings/Ghidra recover it instantly.
+          return strcmp(key, "PREMIUM-2026") == 0;
+      }
+
+      int main(int argc, char **argv) {
+          if (argc == 2 && license_ok(argv[1])) {
+              puts("Premium unlocked");   // one patched byte reaches this line anyway
+              return 0;
+          }
+          puts("Not licensed");
+          return 1;
+      }
+    output: |
+      $ strings ./app | grep PREMIUM
+      PREMIUM-2026            # the embedded key leaks immediately
+      $ ./app PREMIUM-2026
+      Premium unlocked
+    note:
+      fr: "La clé est écrite dans le binaire et la décision est locale : `strings` révèle la clé, un patch atteint quand même « Premium unlocked ». C'est le modèle à ne pas suivre."
+      en: "The key is written in the binary and the decision is local: `strings` reveals the key, a patch reaches 'Premium unlocked' anyway. This is the model to avoid."
+  - title:
+      fr: "Validation côté serveur avec droit signé (sécurisé)"
+      en: "Server-side validation with signed entitlement (secure)"
+    file: license_server.py
+    lang: python
+    kind: secure
+    code: |
+      # SECURE (client side): the client does NOT decide. It asks the server, which
+      # holds the licence database and the PRIVATE key. The client only verifies a
+      # signature with the PUBLIC key it ships - which it cannot forge or patch around.
+      import requests
+      from nacl.signing import VerifyKey   # Ed25519 signature verification
+
+      # Public key is safe to embed: it can only VERIFY, never sign.
+      PUBLIC_KEY = VerifyKey(bytes.fromhex("3b6a27bcceb6a42d62a3a8d02a6f0d73"
+                                           "653215771de243a63ac048a18b59da29"))
+
+      def is_entitled(license_key, device_id):
+          # The server checks the key in its DB and returns a short-lived signed token.
+          r = requests.post("https://licensing.example.com/activate",
+                            json={"key": license_key, "device": device_id}, timeout=5)
+          r.raise_for_status()
+          token, signature = r.json()["token"], bytes.fromhex(r.json()["sig"])
+
+          # If the signature does not verify, the token is forged or tampered: reject.
+          try:
+              PUBLIC_KEY.verify(token.encode(), signature)
+          except Exception:
+              return False
+          return True
+    output: |
+      POST https://licensing.example.com/activate {"key":"...","device":"..."}
+      -> 200 {"token":"premium;exp=1764547200","sig":"<ed25519-signature>"}
+      Signature verified with the public key -> entitlement granted (server decided)
+    note:
+      fr: "Le serveur détient la base et la clé privée ; le client ne vérifie qu'une signature Ed25519 qu'il ne peut pas forger. Patcher le client ne crée aucun droit valide : l'autorité est ailleurs."
+      en: "The server holds the database and the private key; the client only verifies an Ed25519 signature it cannot forge. Patching the client creates no valid entitlement: the authority is elsewhere."
+  - title:
+      fr: "Vérifier l'intégrité d'un binaire signé"
+      en: "Verifying the integrity of a signed binary"
+    file: verify.sh
+    lang: bash
+    kind: secure
+    code: |
+      # Code signing lets anyone verify the binary was NOT modified since release.
+      # A patched binary breaks the signature, so tampering becomes detectable.
+
+      # 1) Publisher signs a detached signature once, with their private key.
+      #    (kept OFFLINE / in an HSM, never shipped):  gpg --detach-sign --armor app
+
+      # 2) Users/systems verify with the publisher's PUBLIC key before trusting it.
+      gpg --verify app.asc app
+
+      # Expected on an untampered file:
+      #   gpg: Good signature from "Example Publisher <release@example.com>"
+      # If someone patched the jump, the bytes change and verification FAILS:
+      #   gpg: BAD signature from "Example Publisher <release@example.com>"
+    output: |
+      gpg: Good signature from "Example Publisher <release@example.com>"
+      # After a one-byte patch:
+      gpg: BAD signature from "Example Publisher <release@example.com>"
+    note:
+      fr: "La signature se vérifie avec la clé publique ; un seul octet modifié la casse. L'intégrité vérifiable transforme un patch silencieux en altération détectable."
+      en: "The signature is verified with the public key; a single modified byte breaks it. Verifiable integrity turns a silent patch into detectable tampering."
+  - title:
+      fr: "Garder les secrets hors du client (configuration)"
+      en: "Keeping secrets out of the client (configuration)"
+    file: client_config.txt
+    lang: text
+    kind: secure
+    code: |
+      # Principle: the client ships only what is safe to expose; usable secrets stay
+      # on the server. Compare what belongs where:
+      #
+      #  SAFE in the client            MUST stay server-side
+      #  ------------------            ---------------------
+      #  Public verification key       Private signing key (HSM)
+      #  Server URL (example.com)      Licence database
+      #  A device identifier           The entitlement-granting logic
+      #  A signed, short-lived token   The long-term master secret
+      #
+      # Rule of thumb: if extracting it from the binary (strings/Ghidra/gdb) would help
+      # an attacker, it does NOT belong in the client. Fetch scoped, short-lived tokens
+      # at runtime instead of shipping a reusable secret.
+    note:
+      fr: "Le client ne contient que du public (clé de vérification, URL) ; tout secret exploitable reste côté serveur. Le test : si l'extraire aiderait l'attaquant, il ne doit pas être livré."
+      en: "The client holds only public material (verification key, URL); any usable secret stays server-side. The test: if extracting it would help the attacker, it must not be shipped."
+
+mistake:
+  fr: |
+    **Compter sur l'obfuscation, le chiffrement à clé locale ou un secret embarqué comme protection principale.**
+    Ces mesures augmentent le **coût** de l'analyse, ce qui est utile, mais ne changent pas le fait que le code et
+    les données s'exécutent sur la machine de l'attaquant : avec assez de temps, tout est observable en dynamique.
+    Un produit dont la sécurité repose uniquement sur « c'est trop compliqué à comprendre » finit toujours par
+    tomber. La protection réelle déplace la **confiance** : décision et secrets côté serveur, binaire signé et
+    vérifié, et rien d'exploitable livré au client. L'obfuscation n'est qu'une couche de plus, jamais la base.
+  en: |
+    **Relying on obfuscation, local-key encryption or an embedded secret as the main protection.** These measures
+    raise the **cost** of analysis, which is useful, but do not change the fact that the code and data run on the
+    attacker's machine: with enough time, everything is observable dynamically. A product whose security rests
+    only on "it is too hard to understand" always eventually falls. Real protection moves the **trust**: decision
+    and secrets server-side, signed and verified binary, and nothing usable shipped to the client. Obfuscation is
+    just one more layer, never the foundation.
+
+bestPractice:
+  fr: |
+    - **Validez la licence côté serveur** : le client demande, le serveur décide et renvoie un droit signé.
+    - **Faites vérifier au client une signature** (clé publique) ; gardez la clé privée sur le serveur ou un HSM.
+    - **Signez et vérifiez le binaire** (Authenticode, codesign, signature de paquet) pour détecter la falsification.
+    - **Ne livrez aucun secret exploitable** : jetons à courte durée de vie récupérés à l'exécution, pas de clé en dur.
+    - **Utilisez l'obfuscation et l'anti-tamper en complément**, pour renchérir l'attaque, jamais comme protection unique.
+  en: |
+    - **Validate the licence server-side**: the client asks, the server decides and returns a signed entitlement.
+    - **Have the client verify a signature** (public key); keep the private key on the server or an HSM.
+    - **Sign and verify the binary** (Authenticode, codesign, package signing) to detect tampering.
+    - **Ship no usable secret**: short-lived tokens fetched at runtime, no hard-coded key.
+    - **Use obfuscation and anti-tamper as a complement**, to raise the attack cost, never as the sole protection.
+
+exercise:
+  statement:
+    fr: |
+      Une application de bureau déverrouille ses fonctions premium ainsi :
+
+      ```c
+      // Embedded in the client binary
+      if (sha256(user_key) == STORED_HASH)
+          unlock_premium();
+      ```
+
+      1. Pourquoi cette protection, même avec un hachage, reste-t-elle contournable ?
+      2. Proposez une architecture qui résiste (validation et confiance déplacées).
+    en: |
+      A desktop application unlocks its premium features like this:
+
+      ```c
+      // Embedded in the client binary
+      if (sha256(user_key) == STORED_HASH)
+          unlock_premium();
+      ```
+
+      1. Why is this protection, even with a hash, still bypassable?
+      2. Propose an architecture that resists (validation and trust moved).
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      # 1. The hash only hides the key's PREIMAGE, not the DECISION. The comparison and
+      #    the call to unlock_premium() run in the client, so an attacker patches the jump
+      #    after the if (one byte) and unlock_premium() runs regardless of the key. The
+      #    stored hash and the logic are all client-side, hence observable and modifiable.
+
+      # 2. Resisting architecture:
+      #    - Server holds the licence DB and an Ed25519 PRIVATE key.
+      #    - Client sends {key, device_id} over HTTPS; server verifies and returns a
+      #      short-lived, signed entitlement token.
+      #    - Client verifies the token's signature with the embedded PUBLIC key only.
+      #    - Ship the binary code-signed so any patch breaks the signature (detectable).
+      #    Now patch and keygen do not produce a valid, signed entitlement.
+    note:
+      fr: "Hacher la clé ne protège pas la décision, qui reste patchable côté client. Déplacer la validation vers le serveur avec un jeton signé, plus un binaire signé, rend l'attaque sans effet."
+      en: "Hashing the key does not protect the decision, which stays patchable client-side. Moving validation to the server with a signed token, plus a signed binary, makes the attack ineffective."
+
+quiz:
+  - q:
+      fr: "Que garantit réellement l'obfuscation d'un logiciel ?"
+      en: "What does software obfuscation really guarantee?"
+    options:
+      fr:
+        - "Elle rend le logiciel impossible à analyser"
+        - "Elle augmente le coût et le temps de l'analyse, sans la rendre impossible"
+        - "Elle chiffre les communications réseau"
+        - "Elle remplace la validation côté serveur"
+      en:
+        - "It makes the software impossible to analyse"
+        - "It raises the cost and time of analysis, without making it impossible"
+        - "It encrypts network communications"
+        - "It replaces server-side validation"
+    answer: 1
+    why:
+      fr: "L'obfuscation est un ralentisseur : elle renchérit l'analyse mais le code s'exécute toujours chez l'attaquant, donc reste observable avec assez d'effort."
+      en: "Obfuscation is a speed bump: it raises the cost of analysis but the code still runs on the attacker's machine, so it stays observable with enough effort."
+  - q:
+      fr: "Où doit se prendre la décision d'autorisation d'une licence robuste ?"
+      en: "Where should the authorisation decision of a robust licence be made?"
+    options:
+      fr:
+        - "Sur le serveur, qui renvoie un droit signé"
+        - "Dans le binaire client, pour la rapidité"
+        - "Dans un fichier de configuration local"
+        - "Dans la mémoire vive du client"
+      en:
+        - "On the server, which returns a signed entitlement"
+        - "In the client binary, for speed"
+        - "In a local configuration file"
+        - "In the client's RAM"
+    answer: 0
+    why:
+      fr: "La décision et le secret doivent vivre côté serveur ; le client ne fait que vérifier une signature qu'il ne peut pas forger, ce qui neutralise patch et keygen."
+      en: "The decision and the secret must live server-side; the client only verifies a signature it cannot forge, which neutralises patch and keygen."
+  - q:
+      fr: "Quelle clé peut-on embarquer sans risque dans le client ?"
+      en: "Which key can be safely embedded in the client?"
+    options:
+      fr:
+        - "La clé privée de signature"
+        - "La clé maître à long terme"
+        - "La clé publique de vérification"
+        - "La clé de la base de données"
+      en:
+        - "The private signing key"
+        - "The long-term master key"
+        - "The public verification key"
+        - "The database key"
+    answer: 2
+    why:
+      fr: "La clé publique ne sert qu'à vérifier une signature, jamais à en produire : l'embarquer n'aide pas l'attaquant. La clé privée, elle, reste côté serveur ou dans un HSM."
+      en: "The public key only verifies a signature, never produces one: embedding it does not help the attacker. The private key stays server-side or in an HSM."
+  - q:
+      fr: "Que se passe-t-il quand on patche un octet d'un binaire signé ?"
+      en: "What happens when you patch one byte of a signed binary?"
+    options:
+      fr:
+        - "La signature reste valide"
+        - "Le binaire devient plus rapide"
+        - "Le secret embarqué disparaît"
+        - "La signature est cassée, ce qui rend l'altération détectable"
+      en:
+        - "The signature stays valid"
+        - "The binary becomes faster"
+        - "The embedded secret disappears"
+        - "The signature breaks, making the tampering detectable"
+    answer: 3
+    why:
+      fr: "La signature couvre les octets du fichier : toute modification la casse, si bien que la vérification par clé publique révèle la falsification."
+      en: "The signature covers the file's bytes: any modification breaks it, so public-key verification reveals the tampering."
+  - q:
+      fr: "Quel test décide si une donnée a sa place dans le client ?"
+      en: "Which test decides whether a piece of data belongs in the client?"
+    options:
+      fr:
+        - "Si l'extraire du binaire aiderait un attaquant, elle n'a pas sa place dans le client"
+        - "Si elle est courte, elle peut rester dans le client"
+        - "Si elle est chiffrée, elle est forcément sûre dans le client"
+        - "Si elle est compilée, elle est cachée"
+      en:
+        - "If extracting it from the binary would help an attacker, it does not belong in the client"
+        - "If it is short, it can stay in the client"
+        - "If it is encrypted, it is necessarily safe in the client"
+        - "If it is compiled, it is hidden"
+    answer: 0
+    why:
+      fr: "Tout ce qui est livré est extractible (strings, Ghidra, gdb) : si l'extraction profite à l'attaquant, la donnée doit rester côté serveur, pas dans le client."
+      en: "Anything shipped is extractable (strings, Ghidra, gdb): if extraction benefits the attacker, the data must stay server-side, not in the client."

@@ -1,0 +1,392 @@
+description:
+  fr: "Construire la défense d'une appli Android : aucun secret dans le client, épinglage de certificat bien fait, stockage chiffré, configuration réseau, obfuscation R8 et autorisation côté serveur comme véritable frontière de confiance."
+  en: "Building an Android app's defence: no secret in the client, certificate pinning done right, encrypted storage, network config, R8 obfuscation and server-side authorisation as the real trust boundary."
+duration: 30
+
+intro:
+  fr: |
+    Vous avez vu l'appli se faire ouvrir, décompiler et instrumenter. Place à la **défense**. L'objectif
+    n'est pas de rendre l'appli « impiratable » — c'est impossible dès qu'elle tourne sur l'appareil de
+    l'attaquant — mais de **mettre la valeur hors de sa portée** et de ralentir chaque étape.
+
+    L'analogie : on ne compte pas sur une seule serrure. On range l'argent à la banque (le secret reste sur le
+    serveur), on blinde la porte (stockage chiffré), on vérifie l'identité du visiteur à l'entrée de la banque
+    (autorisation serveur), et on ajoute des caméras (détection d'altération). Si une couche cède, les autres
+    tiennent : c'est la **défense en profondeur**.
+
+    **Rappel d'autorisation** : ces défenses s'appliquent à **votre propre application**, que vous testez sur
+    **votre émulateur** avec les techniques des leçons précédentes. La règle maîtresse à retenir : **la
+    frontière de confiance est le serveur**. Tout ce qui se passe dans le client est une aide, jamais une
+    garantie.
+  en: |
+    You have watched the app get opened, decompiled and instrumented. Now for **defence**. The goal is not to
+    make the app "unhackable" — impossible once it runs on the attacker's device — but to **put the value out
+    of reach** and slow down every step.
+
+    The analogy: you do not rely on a single lock. You keep the money at the bank (the secret stays on the
+    server), you reinforce the door (encrypted storage), you check the visitor's identity at the bank entrance
+    (server authorisation), and you add cameras (tamper detection). If one layer gives way, the others hold:
+    this is **defence in depth**.
+
+    **Authorisation reminder**: these defences apply to **your own application**, tested on **your own
+    emulator** with the previous lessons' techniques. The master rule to remember: **the trust boundary is the
+    server**. Everything happening in the client is a help, never a guarantee.
+
+sections:
+  - heading:
+      fr: "La frontière de confiance est le serveur"
+      en: "The trust boundary is the server"
+    body:
+      fr: |
+        Chaque attaque des leçons précédentes a une réponse défensive, mais la plus importante est transversale :
+        **ne jamais faire confiance au client**.
+
+        | Attaque vue | Défense client (en profondeur) | Défense décisive |
+        |---|---|---|
+        | Secret extrait du code | Obfuscation R8 (ralentit) | Secret gardé **côté serveur** |
+        | Trafic intercepté | Épinglage de certificat | HTTPS + **autorisation serveur** |
+        | Stockage lu | `EncryptedSharedPreferences` | Jetons courts, liés à la session |
+        | Root/pinning contournés | Détection comme signal | **Validation serveur** de chaque action |
+
+        La colonne de droite est la seule qui résiste à un attaquant qui possède l'appareil. L'appli peut
+        mentir sur tout (« je ne suis pas rooté », « je suis la vraie appli ») ; le serveur, lui, vérifie
+        **réellement** l'identité de l'utilisateur authentifié et son droit d'accéder à une ressource. Une appli
+        bien conçue traite le client comme **hostile par hypothèse** et place chaque décision sensible derrière
+        un contrôle d'autorisation serveur.
+      en: |
+        Every attack from the previous lessons has a defensive answer, but the most important one cuts across
+        all of them: **never trust the client**.
+
+        | Attack seen | Client defence (in depth) | Decisive defence |
+        |---|---|---|
+        | Secret pulled from code | R8 obfuscation (slows) | Secret kept **server-side** |
+        | Traffic intercepted | Certificate pinning | HTTPS + **server authorisation** |
+        | Storage read | `EncryptedSharedPreferences` | Short, session-bound tokens |
+        | Root/pinning bypassed | Detection as a signal | **Server validation** of every action |
+
+        The right-hand column is the only one that holds against an attacker who owns the device. The app can
+        lie about everything ("I am not rooted", "I am the real app"); the server, by contrast, **actually**
+        verifies the authenticated user's identity and their right to access a resource. A well-designed app
+        treats the client as **hostile by assumption** and places every sensitive decision behind a server-side
+        authorisation check.
+  - heading:
+      fr: "Durcir le client en défense en profondeur"
+      en: "Hardening the client as defence in depth"
+    body:
+      fr: |
+        Le durcissement client ne remplace pas le serveur, mais il élève le coût de l'attaque. Quatre leviers :
+
+        - **Obfuscation R8** : activée en release (`minifyEnabled true`), elle renomme classes et méthodes et
+          élimine le code mort. Elle ralentit la rétro-ingénierie — sans cacher un secret, qui doit rester sur
+          le serveur.
+        - **Stockage chiffré** : `EncryptedSharedPreferences` et l'**Android Keystore** chiffrent les données au
+          repos avec une clé matérielle qui ne quitte jamais la puce sécurisée.
+        - **Épinglage bien fait** : épingler la clé publique (SPKI) via `<pin-set>`, prévoir une **broche de
+          secours** pour la rotation, et une **date d'expiration** pour ne pas bloquer définitivement l'appli.
+        - **Détection d'altération / root** : utile comme **signal** (remonté au serveur pour scorer le risque),
+          jamais comme verdict local.
+
+        L'erreur serait d'empiler ces couches et de croire le client « sûr ». Elles compliquent la tâche de
+        l'attaquant et protègent l'utilisateur ordinaire ; la garantie, elle, vient toujours du serveur.
+      en: |
+        Client hardening does not replace the server, but it raises the cost of attack. Four levers:
+
+        - **R8 obfuscation**: enabled in release (`minifyEnabled true`), it renames classes and methods and
+          strips dead code. It slows reverse engineering — without hiding a secret, which must stay on the
+          server.
+        - **Encrypted storage**: `EncryptedSharedPreferences` and the **Android Keystore** encrypt data at rest
+          with a hardware-backed key that never leaves the secure chip.
+        - **Pinning done right**: pin the public key (SPKI) via `<pin-set>`, provide a **backup pin** for
+          rotation, and an **expiration date** so the app is never permanently locked out.
+        - **Tamper / root detection**: useful as a **signal** (reported to the server to score risk), never as a
+          local verdict.
+
+        The mistake would be to stack these layers and believe the client is "safe". They complicate the
+        attacker's job and protect the ordinary user; the guarantee always comes from the server.
+
+examples:
+  - title:
+      fr: "Épinglage de certificat bien configuré"
+      en: "Correctly configured certificate pinning"
+    file: network_security_config.xml
+    lang: xml
+    kind: secure
+    code: |
+      <!-- SECURE: cleartext banned, HTTPS pinned to the public key (SPKI SHA-256). -->
+      <!-- A BACKUP pin survives certificate rotation; an expiration date avoids a -->
+      <!-- permanent lockout if pins are not updated in time. -->
+      <network-security-config>
+          <domain-config cleartextTrafficPermitted="false">
+              <domain includeSubdomains="true">api.example.com</domain>
+              <pin-set expiration="2027-06-01">
+                  <!-- Primary pin: SHA-256 of the current leaf/intermediate public key. -->
+                  <pin digest="SHA-256">k3XnEYQCK79AtL9GYnT/nyhsabas03V+bhRQYHQbpXU=</pin>
+                  <!-- Backup pin: a second key you already control, kept offline. -->
+                  <pin digest="SHA-256">hxqRlPTu1bMS/0DITB1SSu0vd4u/8l8TjPgfaL4LeU8=</pin>
+              </pin-set>
+          </domain-config>
+      </network-security-config>
+    note:
+      fr: "L'épinglage lie l'appli à votre clé publique, bloquant un proxy passif. La broche de secours et la date d'expiration évitent le blocage total lors d'une rotation de certificat — l'erreur classique du pinning mal fait."
+      en: "Pinning binds the app to your public key, blocking a passive proxy. The backup pin and expiration date avoid a total lockout during certificate rotation — the classic mistake of badly done pinning."
+
+  - title:
+      fr: "Stockage chiffré avec EncryptedSharedPreferences"
+      en: "Encrypted storage with EncryptedSharedPreferences"
+    file: SecureStore.java
+    lang: java
+    kind: secure
+    code: |
+      import android.content.Context;
+      import android.content.SharedPreferences;
+      import androidx.security.crypto.EncryptedSharedPreferences;
+      import androidx.security.crypto.MasterKey;
+
+      public class SecureStore {
+          // Store sensitive values ENCRYPTED at rest. The master key lives in the
+          // Android Keystore (hardware-backed); it never leaves the secure chip, so a
+          // filesystem dump or adb backup yields only ciphertext.
+          public static SharedPreferences open(Context ctx) throws Exception {
+              MasterKey masterKey = new MasterKey.Builder(ctx)
+                      .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                      .build();
+
+              return EncryptedSharedPreferences.create(
+                      ctx,
+                      "secure_auth",
+                      masterKey,
+                      EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                      EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+          }
+
+          public static void saveToken(Context ctx, String token) throws Exception {
+              // The value written to shared_prefs is ciphertext, not the raw token.
+              open(ctx).edit().putString("auth_token", token).apply();
+          }
+      }
+    note:
+      fr: "`EncryptedSharedPreferences` chiffre clés et valeurs avec une clé du Keystore matériel. Le fichier `shared_prefs` ne contient plus que du chiffré — la fuite en clair de la leçon dynamique est corrigée."
+      en: "`EncryptedSharedPreferences` encrypts keys and values with a hardware Keystore key. The `shared_prefs` file now holds only ciphertext — the cleartext leak from the dynamic lesson is fixed."
+
+  - title:
+      fr: "Activer l'obfuscation R8 en release"
+      en: "Enabling R8 obfuscation in release"
+    file: build.gradle
+    lang: groovy
+    kind: secure
+    code: |
+      android {
+          buildTypes {
+              release {
+                  // R8 shrinks, optimises and OBFUSCATES: classes/methods are renamed and
+                  // dead code removed. This slows reverse engineering (defence in depth);
+                  // it is NOT a place to hide secrets, which belong on the server.
+                  minifyEnabled true
+                  shrinkResources true
+                  proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                          'proguard-rules.pro'
+              }
+              debug {
+                  // Keep debug readable for your own analysis; never ship debug to the store.
+                  minifyEnabled false
+              }
+          }
+      }
+    note:
+      fr: "`minifyEnabled true` déclenche R8 : noms brouillés, code mort retiré. C'est un ralentisseur pour l'analyse statique, pas un coffre-fort — la règle « pas de secret dans le client » reste entière."
+      en: "`minifyEnabled true` triggers R8: scrambled names, dead code removed. It is a speed bump for static analysis, not a vault — the 'no secret in the client' rule still stands."
+
+  - title:
+      fr: "Autorisation côté serveur : la vraie frontière"
+      en: "Server-side authorisation: the real boundary"
+    file: NotesController.java
+    lang: java
+    kind: secure
+    code: |
+      import org.springframework.security.core.annotation.AuthenticationPrincipal;
+      import org.springframework.web.bind.annotation.*;
+
+      @RestController
+      public class NotesController {
+          private final NotesRepository notes;
+
+          public NotesController(NotesRepository notes) {
+              this.notes = notes;
+          }
+
+          // SERVER SIDE = the trust boundary. Never trust a client claim of identity or
+          // ownership; verify the authenticated user actually owns the resource.
+          @GetMapping("/api/v1/notes/{id}")
+          public Note getNote(@PathVariable String id, @AuthenticationPrincipal User user) {
+              Note note = notes.findById(id).orElseThrow(NotFoundException::new);
+
+              // Authorisation check: a forged or repackaged app cannot read another
+              // user's note, because the decision is made here, not on the device.
+              if (!note.getOwnerId().equals(user.getId())) {
+                  throw new ForbiddenException("not your resource");
+              }
+              return note;
+          }
+      }
+    note:
+      fr: "Le serveur vérifie que l'utilisateur authentifié possède bien la ressource. Même une appli recompilée et sans aucune protection client ne peut lire les données d'autrui : la décision se prend hors de l'appareil."
+      en: "The server verifies that the authenticated user actually owns the resource. Even a repackaged app with no client protection cannot read someone else's data: the decision is made off the device."
+
+mistake:
+  fr: |
+    **Empiler les protections client et en déduire que l'appli est sûre.**
+
+    Obfuscation + épinglage + détection de root donnent un faux sentiment de sécurité si le serveur, lui, fait
+    aveuglément confiance au client. Un attaquant recompile l'appli, retire toutes ces couches avec Frida, et
+    appelle directement l'API. Si le serveur n'autorise pas chaque action (vérifier que l'utilisateur possède
+    la ressource, que le jeton est valide et lié à la session), rien ne le protège. Les couches client sont de
+    la défense en profondeur ; la décision de sécurité, elle, se prend **toujours** côté serveur.
+  en: |
+    **Stacking client protections and concluding the app is safe.**
+
+    Obfuscation + pinning + root detection give a false sense of security if the server blindly trusts the
+    client. An attacker repackages the app, strips all these layers with Frida, and calls the API directly. If
+    the server does not authorise every action (check the user owns the resource, the token is valid and
+    session-bound), nothing protects it. The client layers are defence in depth; the security decision is
+    **always** made server-side.
+
+bestPractice:
+  fr: |
+    - **Aucun secret dans le client** : clés sensibles côté serveur, l'appli s'authentifie et délègue l'appel.
+    - **Autoriser chaque action côté serveur** : vérifier identité, propriété de la ressource et validité du jeton.
+    - **Chiffrer le stockage** : `EncryptedSharedPreferences` / Android Keystore, jamais de données sensibles en clair.
+    - **Épinglage bien fait** : clé publique (SPKI), broche de secours et date d'expiration pour survivre à la rotation.
+    - **Obfusquer (R8) et détecter l'altération** comme défense en profondeur, en traitant ces signaux côté serveur.
+  en: |
+    - **No secret in the client**: sensitive keys server-side, the app authenticates and delegates the call.
+    - **Authorise every action server-side**: verify identity, resource ownership and token validity.
+    - **Encrypt storage**: `EncryptedSharedPreferences` / Android Keystore, never sensitive data in cleartext.
+    - **Pinning done right**: public key (SPKI), backup pin and expiration date to survive rotation.
+    - **Obfuscate (R8) and detect tampering** as defence in depth, treating those signals server-side.
+
+exercise:
+  statement:
+    fr: |
+      Votre appli stockait un jeton en clair et embarquait une clé d'API ; sa détection de root était
+      contournée par Frida. Décrivez le plan de défense complet : ce que vous corrigez côté client (deux
+      mesures) et, surtout, la mesure côté serveur qui constitue la vraie frontière de confiance.
+    en: |
+      Your app stored a token in cleartext and embedded an API key; its root detection was bypassed by Frida.
+      Describe the full defence plan: what you fix on the client (two measures) and, above all, the server-side
+      measure that forms the real trust boundary.
+  solution:
+    file: defence_plan.md
+    lang: markdown
+    code: |
+      # Mobile app defence plan
+
+      ## Client (defence in depth)
+      1. Encrypt storage: replace plain shared_prefs with EncryptedSharedPreferences
+         backed by the Android Keystore -> the token is ciphertext at rest.
+      2. Remove the embedded API key; enable R8 (minifyEnabled true) and keep root/
+         pinning checks as signals, not verdicts.
+
+      ## Server (the real trust boundary)
+      - Keep the API key on the backend; the app authenticates and the server makes
+        the sensitive call.
+      - Authorise every request: verify the authenticated user owns the resource,
+        and issue short-lived, session-bound tokens.
+      - Treat client signals (rooted, tampered) as risk input, never as proof.
+
+      Result: even a repackaged app with all client protections stripped cannot
+      read other users' data or use the key, because the decision is made server-side.
+    note:
+      fr: "Côté client : stockage chiffré et clé retirée. Côté serveur : clé gardée, autorisation de chaque requête et jetons courts. Le serveur reste la seule garantie réelle."
+      en: "Client: encrypted storage and key removed. Server: key kept, every request authorised and short-lived tokens. The server remains the only real guarantee."
+
+quiz:
+  - q:
+      fr: "Quelle est la véritable frontière de confiance d'une application mobile ?"
+      en: "What is the real trust boundary of a mobile application?"
+    options:
+      fr:
+        - "L'obfuscation du code client"
+        - "La détection de root"
+        - "Le serveur, qui autorise et valide chaque action"
+        - "L'épinglage de certificat"
+      en:
+        - "Client code obfuscation"
+        - "Root detection"
+        - "The server, which authorises and validates every action"
+        - "Certificate pinning"
+    answer: 2
+    why:
+      fr: "Le client tourne sur l'appareil de l'attaquant et peut être modifié ; seule la validation côté serveur résiste réellement."
+      en: "The client runs on the attacker's device and can be modified; only server-side validation truly holds."
+  - q:
+      fr: "Quel est le rôle d'EncryptedSharedPreferences ?"
+      en: "What is the role of EncryptedSharedPreferences?"
+    options:
+      fr:
+        - "Chiffrer les données au repos avec une clé du Keystore matériel"
+        - "Accélérer l'accès aux préférences"
+        - "Synchroniser les préférences dans le cloud"
+        - "Obfusquer le code de l'appli"
+      en:
+        - "Encrypt data at rest with a hardware Keystore key"
+        - "Speed up access to preferences"
+        - "Sync preferences to the cloud"
+        - "Obfuscate the app's code"
+    answer: 0
+    why:
+      fr: "Elle chiffre clés et valeurs avec une clé qui ne quitte pas la puce sécurisée ; un vidage du stockage ne donne que du chiffré."
+      en: "It encrypts keys and values with a key that never leaves the secure chip; a storage dump yields only ciphertext."
+  - q:
+      fr: "Pourquoi prévoir une broche de secours et une date d'expiration dans l'épinglage ?"
+      en: "Why provide a backup pin and an expiration date in pinning?"
+    options:
+      fr:
+        - "Pour chiffrer le stockage local"
+        - "Pour accélérer la connexion TLS"
+        - "Pour cacher la clé d'API"
+        - "Pour survivre à la rotation du certificat sans bloquer l'appli"
+      en:
+        - "To encrypt local storage"
+        - "To speed up the TLS handshake"
+        - "To hide the API key"
+        - "To survive certificate rotation without locking the app out"
+    answer: 3
+    why:
+      fr: "Un pinning sans broche de secours ni expiration peut bloquer définitivement l'appli lors d'un renouvellement de certificat."
+      en: "Pinning with no backup pin or expiration can permanently lock the app out when the certificate is renewed."
+  - q:
+      fr: "Que fait réellement l'obfuscation R8 pour la sécurité ?"
+      en: "What does R8 obfuscation actually do for security?"
+    options:
+      fr:
+        - "Elle ralentit la rétro-ingénierie sans cacher de secret"
+        - "Elle chiffre tout le trafic réseau"
+        - "Elle rend l'appli impossible à décompiler"
+        - "Elle remplace l'autorisation serveur"
+      en:
+        - "It slows reverse engineering without hiding a secret"
+        - "It encrypts all network traffic"
+        - "It makes the app impossible to decompile"
+        - "It replaces server authorisation"
+    answer: 0
+    why:
+      fr: "R8 renomme et élimine du code : utile comme ralentisseur, mais un secret embarqué reste récupérable et doit rester côté serveur."
+      en: "R8 renames and strips code: useful as a speed bump, but an embedded secret stays recoverable and must remain server-side."
+  - q:
+      fr: "Comment faut-il traiter une détection de root ou d'altération côté client ?"
+      en: "How should client-side root or tamper detection be treated?"
+    options:
+      fr:
+        - "Comme une preuve suffisante que l'appareil est sûr"
+        - "Comme un remplacement de l'authentification"
+        - "Comme un signal de risque transmis et évalué côté serveur"
+        - "Comme un moyen de chiffrer le stockage"
+      en:
+        - "As sufficient proof the device is safe"
+        - "As a replacement for authentication"
+        - "As a risk signal reported and scored server-side"
+        - "As a way to encrypt storage"
+    answer: 2
+    why:
+      fr: "Ces contrôles se contournent sur l'appareil de l'attaquant ; ils servent de signal de risque pour le serveur, jamais de verdict local."
+      en: "These checks are bypassable on the attacker's device; they serve as a risk signal for the server, never as a local verdict."

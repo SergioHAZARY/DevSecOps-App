@@ -1,0 +1,382 @@
+description:
+  fr: "Observer son appli en marche dans un émulateur : intercepter le HTTPS avec un proxy et une CA utilisateur, fouiller le stockage local, et crocheter avec Frida les contrôles client pour montrer qu'ils ne sont pas des frontières de confiance."
+  en: "Watching your app run in an emulator: intercepting HTTPS with a proxy and a user CA, digging through local storage, and hooking client-side checks with Frida to show they are not trust boundaries."
+duration: 30
+
+intro:
+  fr: |
+    L'analyse statique lit le code au repos ; l'**analyse dynamique** regarde l'appli **pendant qu'elle
+    tourne**. On intercepte son trafic réseau, on inspecte ce qu'elle écrit sur le disque, et on modifie son
+    comportement en direct avec **Frida**, un outil d'instrumentation.
+
+    L'analogie : la statique, c'est lire les plans d'une voiture ; la dynamique, c'est la conduire sur un banc
+    d'essai avec des capteurs partout. On voit enfin le trafic réel, les jetons stockés, et ce qui se passe
+    quand on force un test de sécurité à mentir.
+
+    **Rappel d'autorisation** : tout se déroule sur **votre émulateur** et avec **votre appli de debug** (ou
+    une appli volontairement vulnérable). Un émulateur est le terrain idéal : vous le contrôlez entièrement.
+    La leçon clé de Frida est précisément là : **un contrôle exécuté sur l'appareil n'est pas une frontière de
+    confiance**, car l'attaquant possède l'appareil. Détection de root, épinglage de certificat côté client —
+    on montre pourquoi ils se contournent, pour comprendre où placer la vraie défense.
+  en: |
+    Static analysis reads the code at rest; **dynamic analysis** watches the app **while it runs**. You
+    intercept its network traffic, inspect what it writes to disk, and change its behaviour live with
+    **Frida**, an instrumentation tool.
+
+    The analogy: static analysis is reading a car's blueprints; dynamic analysis is driving it on a test bench
+    wired with sensors. You finally see the real traffic, the stored tokens, and what happens when you force a
+    security check to lie.
+
+    **Authorisation reminder**: everything happens on **your own emulator** and with **your own debug app** (or
+    an intentionally vulnerable app). An emulator is the ideal ground: you fully control it. Frida's key lesson
+    is exactly this: **a check running on the device is not a trust boundary**, because the attacker owns the
+    device. Root detection, client-side certificate pinning — we show why they are bypassed, to understand
+    where the real defence belongs.
+
+sections:
+  - heading:
+      fr: "Intercepter le trafic de son émulateur"
+      en: "Intercepting your emulator's traffic"
+    body:
+      fr: |
+        Pour voir le trafic HTTPS d'une appli, on place un **proxy d'interception** (Burp Suite ou mitmproxy)
+        entre l'appli et le serveur. Le proxy présente **sa propre autorité de certification (CA)** ; si
+        l'appareil fait confiance à cette CA, le proxy peut déchiffrer et réafficher le HTTPS en clair.
+
+        Sur un émulateur que vous possédez, on installe la CA du proxy comme **CA utilisateur**. Point crucial
+        depuis Android 7 : par défaut, une appli ne fait **plus** confiance aux CA utilisateur. Pour tester
+        votre propre appli, vous ajoutez donc un `network_security_config.xml` qui l'autorise **en debug
+        uniquement** :
+
+        ```xml
+        <debug-overrides>
+          <trust-anchors>
+            <certificates src="user" />
+          </trust-anchors>
+        </debug-overrides>
+        ```
+
+        Si l'appli pratique l'**épinglage de certificat** (*certificate pinning* : elle n'accepte qu'un
+        certificat précis), l'interception échoue — c'est le but d'une bonne défense. C'est justement cet
+        épinglage que l'attaquant tentera de contourner avec Frida, d'où la section suivante.
+      en: |
+        To see an app's HTTPS traffic, you place an **intercepting proxy** (Burp Suite or mitmproxy) between
+        the app and the server. The proxy presents **its own certificate authority (CA)**; if the device
+        trusts that CA, the proxy can decrypt and show the HTTPS in cleartext.
+
+        On an emulator you own, you install the proxy's CA as a **user CA**. Crucial point since Android 7: by
+        default, an app no longer trusts user CAs. So to test your own app you add a
+        `network_security_config.xml` that allows it **in debug only**:
+
+        ```xml
+        <debug-overrides>
+          <trust-anchors>
+            <certificates src="user" />
+          </trust-anchors>
+        </debug-overrides>
+        ```
+
+        If the app uses **certificate pinning** (it only accepts a specific certificate), interception fails —
+        which is the point of a good defence. It is precisely this pinning that an attacker will try to bypass
+        with Frida, hence the next section.
+  - heading:
+      fr: "Stockage local et crochets Frida"
+      en: "Local storage and Frida hooks"
+    body:
+      fr: |
+        Une appli écrit souvent des données sur l'appareil : préférences (`shared_prefs/*.xml`), bases SQLite
+        (`databases/*`), fichiers de cache. Sur une appli de debug, `adb` et `run-as` permettent de lire ces
+        fichiers. L'erreur classique : y stocker un **jeton de session ou un mot de passe en clair**. Quiconque
+        accède au stockage (malware, appareil volé non chiffré, sauvegarde) les récupère.
+
+        **Frida** injecte du JavaScript dans un processus en cours et **remplace l'implémentation** de n'importe
+        quelle méthode. Deux usages emblématiques :
+
+        - **Contourner une détection de root** : on force `isDeviceRooted()` à renvoyer `false`.
+        - **Contourner l'épinglage SSL** : on neutralise la méthode de vérification du certificat.
+
+        Pourquoi est-ce possible ? Parce que **le code tourne sur l'appareil de l'attaquant**. Toute décision
+        de sécurité prise côté client peut être réécrite. La conclusion n'est pas « ces protections sont
+        inutiles » — elles ralentissent — mais « elles ne sont pas des **frontières de confiance** ». La
+        décision qui compte (autoriser une transaction, livrer une donnée) doit être prise **côté serveur**.
+      en: |
+        An app often writes data to the device: preferences (`shared_prefs/*.xml`), SQLite databases
+        (`databases/*`), cache files. On a debug app, `adb` and `run-as` let you read these files. The classic
+        mistake: storing a **session token or password in cleartext** there. Anyone with storage access
+        (malware, a stolen unencrypted device, a backup) retrieves them.
+
+        **Frida** injects JavaScript into a running process and **replaces the implementation** of any method.
+        Two emblematic uses:
+
+        - **Bypass root detection**: force `isDeviceRooted()` to return `false`.
+        - **Bypass SSL pinning**: neutralise the certificate-verification method.
+
+        Why is this possible? Because **the code runs on the attacker's device**. Any security decision made
+        client-side can be rewritten. The conclusion is not "these protections are useless" — they slow an
+        attacker down — but "they are not **trust boundaries**". The decision that matters (authorising a
+        transaction, releasing data) must be made **server-side**.
+
+examples:
+  - title:
+      fr: "Intercepter le HTTPS avec mitmproxy sur son émulateur"
+      en: "Intercepting HTTPS with mitmproxy on your emulator"
+    file: intercept.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # All of this targets YOUR OWN emulator and YOUR OWN debug app. Never a device you do not own.
+
+      # 1) Start mitmproxy on the host (listens on port 8080).
+      mitmproxy --listen-port 8080
+
+      # 2) Point the emulator's traffic at the host proxy. 10.0.2.2 is the host as seen
+      #    from the Android emulator.
+      adb shell settings put global http_proxy 10.0.2.2:8080
+
+      # 3) Push mitmproxy's CA and install it as a USER certificate (Settings > Security).
+      adb push ~/.mitmproxy/mitmproxy-ca-cert.cer /sdcard/Download/
+
+      # Your debug build must trust user CAs via <debug-overrides> in
+      # res/xml/network_security_config.xml, otherwise HTTPS stays opaque (that is the
+      # secure default since Android 7).
+    output: |
+      Proxy server listening at http://*:8080
+      GET  https://api.example.com/v1/profile
+           Authorization: Bearer eyJhbGciOi...   <- the real token, now visible to you
+    note:
+      fr: "Avec le proxy et sa CA utilisateur, le HTTPS de votre appli de debug devient lisible. Si l'appli épinglait son certificat, l'interception échouerait — ce qui est le comportement sécurisé recherché."
+      en: "With the proxy and its user CA, your debug app's HTTPS becomes readable. If the app pinned its certificate, interception would fail — which is the secure behaviour you want."
+
+  - title:
+      fr: "Fouiller un stockage local non chiffré"
+      en: "Digging through unencrypted local storage"
+    file: dump_storage.sh
+    lang: bash
+    kind: vulnerable
+    code: |
+      # On a debuggable app you own, run-as reads its private files. A production app
+      # should NOT store secrets like this, but debug lets you verify what it writes.
+
+      # Read the shared preferences file.
+      adb shell run-as com.example.app cat shared_prefs/auth.xml
+
+      # Pull a SQLite database and inspect it.
+      adb shell run-as com.example.app cat databases/app.db > app.db
+      sqlite3 app.db "SELECT name FROM sqlite_master WHERE type='table';"
+    output: |
+      <?xml version='1.0' encoding='utf-8'?>
+      <map>
+        <!-- VULNERABLE: session token stored in cleartext, readable by anyone -->
+        <!-- with storage access (malware, stolen unencrypted device, adb backup). -->
+        <string name="auth_token">eyJhbGciOiJIUzI1NiJ9.payload.sig</string>
+        <string name="user_pin">4821</string>
+      </map>
+    note:
+      fr: "Le jeton et le code PIN sont stockés **en clair** dans `shared_prefs`. C'est une fuite directe : il faut chiffrer ce stockage (`EncryptedSharedPreferences`), montré dans la leçon de défense."
+      en: "The token and PIN are stored **in cleartext** in `shared_prefs`. A direct leak: this storage must be encrypted (`EncryptedSharedPreferences`), shown in the defence lesson."
+
+  - title:
+      fr: "Frida : forcer une détection de root à mentir"
+      en: "Frida: forcing a root check to lie"
+    file: bypass_root.js
+    lang: javascript
+    kind: neutral
+    code: |
+      // Run on YOUR OWN app in your emulator:
+      //   frida -U -f com.example.app -l bypass_root.js
+      // Goal: DEMONSTRATE that a client-side root check is just a boolean the
+      // attacker controls. It teaches where the real trust boundary is (the server).
+      Java.perform(function () {
+        var RootCheck = Java.use("com.example.app.security.RootCheck");
+
+        // Replace the method's body: whatever it used to detect, now return false.
+        RootCheck.isDeviceRooted.implementation = function () {
+          console.log("[Frida] isDeviceRooted() intercepted -> returning false");
+          return false;
+        };
+      });
+    note:
+      fr: "Frida réécrit `isDeviceRooted()` pour qu'elle renvoie toujours `false`. La détection de root est contournée d'une ligne : utile comme ralentisseur, jamais comme frontière de confiance."
+      en: "Frida rewrites `isDeviceRooted()` to always return `false`. Root detection is bypassed in one line: useful as a speed bump, never as a trust boundary."
+
+  - title:
+      fr: "Frida : neutraliser un épinglage de certificat"
+      en: "Frida: neutralising certificate pinning"
+    file: bypass_pinning.js
+    lang: javascript
+    kind: neutral
+    code: |
+      // Run on YOUR OWN app only. This shows why client-side pinning alone is not a
+      // boundary: the method that enforces it can be replaced in memory.
+      Java.perform(function () {
+        var CertificatePinner = Java.use("okhttp3.CertificatePinner");
+
+        // OkHttp calls check(host, peerCertificates) to enforce the pin. If the body
+        // does nothing and returns, every certificate is accepted -> pinning defeated.
+        CertificatePinner.check.overload("java.lang.String", "java.util.List")
+          .implementation = function (host, peerCertificates) {
+            console.log("[Frida] CertificatePinner.check() bypassed for " + host);
+            return;
+          };
+      });
+    note:
+      fr: "En remplaçant `CertificatePinner.check()`, l'épinglage est désactivé en mémoire. L'épinglage reste utile (il bloque un proxy passif), mais la défense réelle reste l'autorisation côté serveur."
+      en: "By replacing `CertificatePinner.check()`, pinning is disabled in memory. Pinning still helps (it blocks a passive proxy), but the real defence remains server-side authorisation."
+
+mistake:
+  fr: |
+    **Faire reposer la sécurité sur un contrôle exécuté dans l'appli.**
+
+    « L'appli refuse de tourner sur un téléphone rooté », « l'appli épingle son certificat, donc le trafic est
+    sûr » : ces phrases confondent *ralentisseur* et *frontière de confiance*. Comme Frida vient de le montrer,
+    tout contrôle côté client s'annule sur un appareil que l'attaquant maîtrise. Si le serveur fait confiance à
+    ce que dit le client (« je ne suis pas rooté », « je suis la vraie appli »), il est trompable. La règle :
+    la décision de sécurité se prend là où l'attaquant n'a pas la main — **le serveur**.
+  en: |
+    **Resting security on a check that runs inside the app.**
+
+    "The app refuses to run on a rooted phone", "the app pins its certificate, so the traffic is safe": these
+    confuse a *speed bump* with a *trust boundary*. As Frida just showed, any client-side check can be undone
+    on a device the attacker controls. If the server trusts what the client says ("I am not rooted", "I am the
+    real app"), it can be fooled. The rule: the security decision is made where the attacker has no control —
+    **the server**.
+
+bestPractice:
+  fr: |
+    - **Tester sur son propre émulateur** : CA utilisateur autorisée en `<debug-overrides>` seulement, jamais en release.
+    - **Ne jamais stocker de secret en clair** sur l'appareil : chiffrer via `EncryptedSharedPreferences`/Keystore.
+    - **Traiter root/pinning côté client comme de la défense en profondeur**, pas comme une frontière de confiance.
+    - **Autoriser et valider côté serveur** : toute décision sensible est vérifiée là où l'attaquant n'a pas la main.
+    - **Rejouer l'attaque** (Frida, proxy) sur sa propre appli pour vérifier ce qui résiste réellement.
+  en: |
+    - **Test on your own emulator**: user CA allowed in `<debug-overrides>` only, never in release.
+    - **Never store a secret in cleartext** on the device: encrypt via `EncryptedSharedPreferences`/Keystore.
+    - **Treat client-side root/pinning as defence in depth**, not as a trust boundary.
+    - **Authorise and validate server-side**: every sensitive decision is checked where the attacker has no control.
+    - **Replay the attack** (Frida, proxy) against your own app to verify what actually holds.
+
+exercise:
+  statement:
+    fr: |
+      Sur votre émulateur, votre appli de debug refuse de démarrer sur un appareil rooté et stocke un jeton
+      dans `shared_prefs`. Expliquez comment un attaquant contournerait la détection de root, pourquoi le
+      stockage est risqué, et quelles deux défenses vous mettez en place côté client **et** côté serveur.
+    en: |
+      On your emulator, your debug app refuses to start on a rooted device and stores a token in
+      `shared_prefs`. Explain how an attacker would bypass the root check, why the storage is risky, and which
+      two defences you put in place on the client **and** on the server.
+  solution:
+    file: dynamic_notes.md
+    lang: markdown
+    code: |
+      # Dynamic analysis findings and defences
+
+      ## Root-check bypass (attacker side)
+      Frida hooks `isDeviceRooted()` and forces it to return false:
+      the check runs on the attacker's device, so it is not a trust boundary.
+
+      ## Cleartext storage risk
+      A token in `shared_prefs/auth.xml` is readable via `adb run-as`, malware,
+      or a backup. If stolen, it grants account access until it expires.
+
+      ## Defences
+      - CLIENT (defence in depth): encrypt storage with EncryptedSharedPreferences
+        (Android Keystore), and keep root/pinning checks as speed bumps only.
+      - SERVER (the real boundary): short-lived tokens, bind the token to the
+        session/device, and authorise every sensitive action server-side — never
+        trust a client claim such as "I am not rooted".
+    note:
+      fr: "Côté client, on chiffre le stockage ; côté serveur, on autorise chaque action et on utilise des jetons courts. Le serveur ne croit jamais une affirmation du client."
+      en: "Client-side, encrypt storage; server-side, authorise every action and use short-lived tokens. The server never believes a client claim."
+
+quiz:
+  - q:
+      fr: "Pourquoi installe-t-on la CA d'un proxy pour intercepter le HTTPS d'une appli ?"
+      en: "Why install a proxy's CA to intercept an app's HTTPS?"
+    options:
+      fr:
+        - "Pour accélérer le réseau de l'émulateur"
+        - "Pour compresser les images échangées"
+        - "Pour que l'appareil fasse confiance au proxy et déchiffre le trafic"
+        - "Pour changer l'adresse IP de l'appli"
+      en:
+        - "To speed up the emulator's network"
+        - "To compress exchanged images"
+        - "So the device trusts the proxy and decrypts the traffic"
+        - "To change the app's IP address"
+    answer: 2
+    why:
+      fr: "Le proxy présente sa propre CA ; si l'appareil lui fait confiance, le HTTPS peut être déchiffré et affiché en clair."
+      en: "The proxy presents its own CA; if the device trusts it, the HTTPS can be decrypted and shown in cleartext."
+  - q:
+      fr: "Que fait Frida sur une application en cours d'exécution ?"
+      en: "What does Frida do to a running application?"
+    options:
+      fr:
+        - "Il remplace l'implémentation de méthodes à la volée"
+        - "Il chiffre la base de données"
+        - "Il signe l'APK"
+        - "Il bloque l'accès réseau"
+      en:
+        - "It replaces method implementations on the fly"
+        - "It encrypts the database"
+        - "It signs the APK"
+        - "It blocks network access"
+    answer: 0
+    why:
+      fr: "Frida injecte du JavaScript et réécrit le corps des méthodes, ce qui permet de contourner un contrôle client comme la détection de root."
+      en: "Frida injects JavaScript and rewrites method bodies, which lets it bypass a client-side check such as root detection."
+  - q:
+      fr: "Quelle est la bonne conclusion sur la détection de root et l'épinglage côté client ?"
+      en: "What is the right conclusion about client-side root detection and pinning?"
+    options:
+      fr:
+        - "Ils garantissent qu'un appareil est sûr"
+        - "Ils remplacent l'authentification serveur"
+        - "Ils chiffrent le stockage local"
+        - "Ils ralentissent l'attaquant mais ne sont pas des frontières de confiance"
+      en:
+        - "They guarantee a device is safe"
+        - "They replace server authentication"
+        - "They encrypt local storage"
+        - "They slow an attacker but are not trust boundaries"
+    answer: 3
+    why:
+      fr: "Comme le code tourne sur l'appareil de l'attaquant, ces contrôles se contournent ; la décision de sécurité doit être prise côté serveur."
+      en: "Since the code runs on the attacker's device, these checks can be bypassed; the security decision must be made server-side."
+  - q:
+      fr: "Pourquoi stocker un jeton de session en clair dans `shared_prefs` est-il risqué ?"
+      en: "Why is storing a session token in cleartext in `shared_prefs` risky?"
+    options:
+      fr:
+        - "Parce que cela ralentit l'appli"
+        - "Parce qu'il est lisible par un malware, un `adb backup` ou un appareil volé"
+        - "Parce que `shared_prefs` est limité à 1 Ko"
+        - "Parce que cela empêche les mises à jour"
+      en:
+        - "Because it slows the app down"
+        - "Because malware, an `adb backup` or a stolen device can read it"
+        - "Because `shared_prefs` is limited to 1 KB"
+        - "Because it blocks updates"
+    answer: 1
+    why:
+      fr: "Un stockage en clair est accessible à quiconque atteint le système de fichiers ; il faut chiffrer via `EncryptedSharedPreferences`/Keystore."
+      en: "Cleartext storage is accessible to anyone who reaches the filesystem; it must be encrypted via `EncryptedSharedPreferences`/Keystore."
+  - q:
+      fr: "Sur quel appareil mène-t-on légitimement cette analyse dynamique ?"
+      en: "On which device do you legitimately run this dynamic analysis?"
+    options:
+      fr:
+        - "N'importe quel téléphone trouvé"
+        - "Le téléphone d'un collègue"
+        - "Son propre émulateur avec sa propre appli de debug"
+        - "Un appareil de production en magasin"
+      en:
+        - "Any phone you find"
+        - "A colleague's phone"
+        - "Your own emulator with your own debug app"
+        - "A production device in a shop"
+    answer: 2
+    why:
+      fr: "On ne teste que ce que l'on possède et que l'on est autorisé à tester : son propre émulateur et son appli de debug."
+      en: "You only test what you own and are authorised to test: your own emulator and your own debug app."

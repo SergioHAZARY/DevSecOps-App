@@ -181,7 +181,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       <section>
         <div className="mx-auto max-w-[1100px] px-4 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">{home.modulesTitle}</h2>
-          <div className="mt-8 grid gap-5 md:grid-cols-2">
+          <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
             {modules.map((module) => (
               <ModuleCard key={module.slug} locale={locale} module={module} />
             ))}

@@ -21,6 +21,7 @@ const ROOT = path.resolve(__dirname, "..");
 const CONTENT_DIR = path.join(ROOT, "content");
 const OUT_DIR = path.join(ROOT, "data", "lessons");
 const SEARCH_DIR = path.join(ROOT, "public", "search");
+const ASSISTANT_DIR = path.join(ROOT, "public", "assistant");
 
 const WIDGETS = ["cidr-calculator", "base-converter", "permission-calculator"];
 const KINDS = ["vulnerable", "secure", "neutral"];
@@ -248,6 +249,26 @@ function loadCourse(course: Course): Lesson[] {
 /* ------------------------------------------------------------------ */
 
 /** Markdown -> plain text for the search index. */
+type AssistantDoc = {
+  url: string;
+  title: string;
+  course: string;
+  module: string;
+  keywords: string;
+  snippet: string;
+  text: string;
+};
+
+function dictWord(locale: "fr" | "en", key: "mistake" | "best" | "exercise" | "solution"): string {
+  const w = {
+    mistake: { fr: "Erreur courante", en: "Common mistake" },
+    best: { fr: "Bonne pratique", en: "Best practice" },
+    exercise: { fr: "Exercice", en: "Exercise" },
+    solution: { fr: "Correction", en: "Solution" },
+  } as const;
+  return w[key][locale];
+}
+
 function plain(md: string): string {
   return md
     .replace(/```[\s\S]*?```/g, " ")
@@ -366,6 +387,42 @@ export async function getLesson(courseSlug: string, lessonSlug: string): Promise
       }
     }
     writeIfChanged(path.join(SEARCH_DIR, `${locale}.json`), JSON.stringify(entries));
+  }
+
+  // --- public/assistant/<locale>.json : richer corpus for the offline AI assistant.
+  // One document per lesson with the full teaching text (intro, theory, examples and
+  // their notes, the common mistake, the best practice, the exercise + its solution,
+  // and the quiz questions) so the assistant can answer from lessons, code, exercises
+  // and corrections — entirely offline.
+  for (const locale of locales) {
+    const docs: AssistantDoc[] = [];
+    for (const module of modules) {
+      for (const course of module.courses) {
+        for (const lesson of byCourse.get(course.slug) ?? []) {
+          const parts: string[] = [
+            lesson.description[locale],
+            lesson.intro[locale],
+            ...lesson.sections.map((s) => `${s.heading[locale]}. ${s.body[locale]}`),
+            ...lesson.examples.map((e) => `${e.title[locale]}. ${e.note[locale]} ${e.code}`),
+            `${dictWord(locale, "mistake")}: ${lesson.mistake[locale]}`,
+            `${dictWord(locale, "best")}: ${lesson.bestPractice[locale]}`,
+            `${dictWord(locale, "exercise")}: ${lesson.exercise.statement[locale]}`,
+            `${dictWord(locale, "solution")}: ${lesson.exercise.solution.note?.[locale] ?? ""} ${lesson.exercise.solution.code}`,
+            ...lesson.quiz.map((q) => q.q[locale]),
+          ];
+          docs.push({
+            url: `/courses/${course.slug}/${lesson.slug}`,
+            title: lesson.title[locale],
+            course: course.title[locale],
+            module: module.title[locale],
+            keywords: [...course.tags, ...lesson.sections.map((s) => s.heading[locale])].join(" "),
+            snippet: plain(lesson.intro[locale]).slice(0, 240),
+            text: plain(parts.join(" \n ")).slice(0, 6000),
+          });
+        }
+      }
+    }
+    writeIfChanged(path.join(ASSISTANT_DIR, `${locale}.json`), JSON.stringify(docs));
   }
 
   console.log(`✔ content built: ${count} lesson(s), ${examples} code examples, ${warnings.length} warning(s)`);

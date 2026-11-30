@@ -34,7 +34,7 @@ export function CourseCard({ locale, course, available, className }: CourseCardP
   return (
     <div
       className={cn(
-        "group relative flex flex-col rounded-lg border bg-card p-4 transition-shadow hover:shadow-md",
+        "group relative flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card p-4 transition-shadow hover:shadow-md",
         !available && "opacity-70",
         className,
       )}
@@ -84,7 +84,7 @@ export function ModuleCard({ locale, module }: ModuleCardProps) {
   const lessons = module.courses.reduce((n, c) => n + c.lessons.length, 0);
 
   return (
-    <div className="flex flex-col rounded-lg border bg-card p-5">
+    <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card p-5">
       <div className="flex items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <ModuleIcon name={module.icon} className="size-6" />
@@ -102,7 +102,7 @@ export function ModuleCard({ locale, module }: ModuleCardProps) {
         <LevelBadge level={module.level} locale={locale} />
       </div>
 
-      <p className="mt-2 text-sm text-muted-foreground">{module.description[locale]}</p>
+      <p className="mt-2 break-words text-sm text-muted-foreground">{module.description[locale]}</p>
 
       <ul className="mt-3 flex-1 space-y-1">
         {module.courses.map((course) => (

@@ -1,0 +1,429 @@
+description:
+  fr: "Empiler des couches défensives sur toute l'infrastructure (segmentation, durcissement, MFA, moindre privilège, correctifs, sauvegardes, supervision) et les relier à chaque attaque du module."
+  en: "Stacking defensive layers across the whole infrastructure (segmentation, hardening, MFA, least privilege, patching, backups, monitoring) and mapping each to the module's attacks."
+duration: 30
+
+intro:
+  fr: |
+    Tout le module a montré comment une infrastructure tombe : un scan trouve un port, un service non patché
+    donne un shell, un mot de passe faible ouvre une session, un privilège mal réglé donne root. Cette leçon
+    ouvre la synthèse **Blue Team** : au lieu de corriger une faille à la fois, on construit une **défense en
+    profondeur** qui résiste même quand une couche cède.
+
+    L'analogie est celle d'une banque. L'argent n'est pas simplement posé derrière la porte d'entrée : il y a
+    le portail, le vigile, les caméras, le sas, le coffre, et une alarme reliée à la police. Un braqueur qui
+    passe une barrière tombe sur la suivante, et chaque barrière lui fait perdre du temps et laisse une trace.
+    En informatique, les barrières sont la **segmentation** réseau, le **durcissement** des hôtes,
+    l'**identité** (MFA), le **moindre privilège**, les **correctifs**, les **sauvegardes** et la
+    **supervision**.
+
+    Dans cette leçon, vous allez relier chaque attaque vue dans le module à la couche qui la bloque ou la
+    ralentit, lire un tableau comparatif des couches, dérouler une checklist de durcissement en YAML et poser
+    une base de pare-feu « refuser par défaut ». Tout s'applique à VOS machines : il n'y a ici que de la
+    construction défensive, aucune technique offensive.
+  en: |
+    The whole module showed how an infrastructure falls: a scan finds a port, an unpatched service gives a
+    shell, a weak password opens a session, a misconfigured privilege gives root. This lesson opens the **Blue
+    Team** synthesis: instead of fixing one flaw at a time, you build a **defense in depth** that holds even
+    when one layer gives way.
+
+    The analogy is a bank. The money is not simply sitting behind the front door: there is the gate, the
+    guard, the cameras, the airlock, the vault, and an alarm wired to the police. A robber who gets past one
+    barrier meets the next, and every barrier costs time and leaves a trace. In IT, the barriers are network
+    **segmentation**, host **hardening**, **identity** (MFA), **least privilege**, **patching**, **backups**
+    and **monitoring**.
+
+    In this lesson you will tie each attack seen in the module to the layer that blocks or slows it, read a
+    comparison table of the layers, walk through a hardening checklist in YAML and lay down a "deny by
+    default" firewall baseline. Everything applies to YOUR machines: this is purely defensive construction,
+    with no offensive technique.
+
+sections:
+  - heading:
+      fr: "Les sept couches et les attaques qu'elles arrêtent"
+      en: "The seven layers and the attacks they stop"
+    body:
+      fr: |
+        La défense en profondeur part d'un postulat : **on finira par être touché**. On ne mise donc pas sur
+        une barrière unique, mais sur plusieurs couches indépendantes qui réduisent le « rayon de souffle »
+        (*blast radius*) d'une compromission. Chaque couche répond à une étape précise des attaques du module.
+
+        | Couche | Rôle | Attaque du module qu'elle contre |
+        |---|---|---|
+        | **Segmentation** | Isoler les zones réseau | Scan/recon, déplacement latéral après un pied |
+        | **Durcissement hôte** | Réduire la surface du système | Service exposé non patché → shell |
+        | **Identité + MFA** | Vérifier qui se connecte | Force brute, *credential stuffing*, phishing |
+        | **Moindre privilège** | Limiter ce qu'un compte peut faire | Escalade SUID/sudo, compte de service trop large |
+        | **Correctifs** | Fermer les failles connues | Exploitation d'une CVE publique |
+        | **Sauvegardes** | Pouvoir restaurer | Rançongiciel, destruction de données |
+        | **Supervision** | Voir et alerter | Toute attaque qui franchit les couches précédentes |
+
+        Aucune couche n'est suffisante seule. Un pare-feu laisse passer le port 443 ; derrière, le durcissement
+        et le moindre privilège prennent le relais. L'intérêt de l'empilement : l'attaquant doit réussir
+        **toutes** les étapes, alors que le défenseur n'a besoin d'en bloquer **une seule** pour arrêter la
+        chaîne.
+      en: |
+        Defense in depth starts from an assumption: **you will eventually be hit**. So you do not bet on a
+        single barrier, but on several independent layers that shrink the **blast radius** of a compromise.
+        Each layer answers a precise step of the module's attacks.
+
+        | Layer | Role | Module attack it counters |
+        |---|---|---|
+        | **Segmentation** | Isolate network zones | Scanning/recon, lateral movement after a foothold |
+        | **Host hardening** | Reduce the system surface | Exposed unpatched service → shell |
+        | **Identity + MFA** | Verify who connects | Brute force, credential stuffing, phishing |
+        | **Least privilege** | Limit what an account can do | SUID/sudo escalation, over-broad service account |
+        | **Patching** | Close known flaws | Exploitation of a public CVE |
+        | **Backups** | Be able to restore | Ransomware, data destruction |
+        | **Monitoring** | See and alert | Any attack that crosses the earlier layers |
+
+        No layer is enough on its own. A firewall lets port 443 through; behind it, hardening and least
+        privilege take over. The point of stacking: the attacker must succeed at **every** step, while the
+        defender needs to block only **one** to break the chain.
+  - heading:
+      fr: "Supposer la brèche et mesurer le rayon de souffle"
+      en: "Assume breach and measure the blast radius"
+    body:
+      fr: |
+        Le principe moderne est **« assume breach »** : on conçoit le système en supposant qu'une partie est
+        déjà compromise, et on se demande *jusqu'où* l'attaquant peut aller. Un bon exercice consiste à
+        prendre chaque service et à répondre : « si ce compte est volé, qu'atteint-il ? »
+
+        Trois leviers réduisent le rayon de souffle :
+
+        1. **Isoler** — segmenter pour qu'un hôte compromis ne voie pas toute l'infrastructure.
+        2. **Minimiser** — un compte de service ne détient que les droits de sa tâche, jamais root « au cas où ».
+        3. **Détecter et restaurer** — supervision centralisée hors de portée de l'attaquant, et sauvegardes
+           testées pour revenir à un état sain.
+
+        Ces couches se renforcent : la segmentation donne du temps, la détection transforme ce temps en
+        alerte, et les sauvegardes permettent de ne pas céder à un rançongiciel. La suite du cours détaille
+        chaque brique — détection, chasse aux menaces, réponse à incident — mais toutes reposent sur cette
+        base en couches.
+      en: |
+        The modern principle is **"assume breach"**: you design the system assuming part of it is already
+        compromised, and ask *how far* the attacker can go. A good exercise is to take each service and
+        answer: "if this account is stolen, what does it reach?"
+
+        Three levers shrink the blast radius:
+
+        1. **Isolate** — segment so a compromised host cannot see the whole infrastructure.
+        2. **Minimize** — a service account holds only the rights its task needs, never root "just in case".
+        3. **Detect and restore** — centralized monitoring out of the attacker's reach, and tested backups to
+           return to a clean state.
+
+        These layers reinforce each other: segmentation buys time, detection turns that time into an alert,
+        and backups let you refuse to pay ransomware. The rest of the course details each brick — detection,
+        threat hunting, incident response — but all rest on this layered base.
+
+examples:
+  - title:
+      fr: "Checklist de durcissement d'un hôte Linux"
+      en: "Linux host hardening checklist"
+    file: hardening-checklist.yaml
+    lang: yaml
+    kind: secure
+    code: |
+      # A reviewable, per-host hardening checklist. Each item is a layer control;
+      # 'done: false' is a visible gap to close before the host goes to production.
+      host: web-01
+      layers:
+        segmentation:
+          - control: "Host sits in the DMZ subnet, no route to the database VLAN"
+            done: true
+          - control: "Inbound firewall denies by default, only 443/tcp open"
+            done: true
+        hardening:
+          - control: "Unused packages removed (telnet, rsh, ftpd)"
+            done: true
+          - control: "SSH: PasswordAuthentication no, key-only login"
+            done: true
+          - control: "/tmp mounted noexec,nosuid,nodev"
+            done: false
+        identity:
+          - control: "MFA required for every administrative SSH login"
+            done: true
+        least_privilege:
+          - control: "App runs as service account appsvc, never root"
+            done: true
+          - control: "sudoers grants one scoped command, no shell/editor"
+            done: true
+        patching:
+          - control: "Unattended security upgrades enabled"
+            done: true
+        backups:
+          - control: "Daily backup to offsite store, restore tested this month"
+            done: false
+        monitoring:
+          - control: "auditd + journald shipped to the central SIEM"
+            done: true
+    note:
+      fr: "La checklist rend chaque couche **visible et vérifiable**. Les deux `done: false` sont les trous à combler : ils sautent aux yeux en revue, contrairement à un durcissement fait « de tête »."
+      en: "The checklist makes each layer **visible and auditable**. The two `done: false` entries are the gaps to close: they stand out in review, unlike hardening done \"from memory\"."
+
+  - title:
+      fr: "Base de pare-feu : refuser par défaut"
+      en: "Firewall baseline: deny by default"
+    file: firewall-baseline.sh
+    lang: bash
+    kind: secure
+    code: |
+      #!/usr/bin/env bash
+      # Deny-by-default baseline with nftables. A closed port cannot be exploited,
+      # so the smallest possible surface is the first layer after segmentation.
+      set -euo pipefail
+
+      nft flush ruleset
+
+      nft add table inet filter
+      nft 'add chain inet filter input   { type filter hook input   priority 0; policy drop; }'
+      nft 'add chain inet filter forward { type filter hook forward priority 0; policy drop; }'
+      nft 'add chain inet filter output  { type filter hook output  priority 0; policy accept; }'
+
+      # Keep established flows and loopback working.
+      nft add rule inet filter input ct state established,related accept
+      nft add rule inet filter input iif lo accept
+
+      # Allow only what this host must serve: HTTPS to everyone, SSH from admin net.
+      nft add rule inet filter input tcp dport 443 accept
+      nft add rule inet filter input ip saddr 10.0.0.0/8 tcp dport 22 accept
+
+      # Drop and log the rest so monitoring sees the knocking.
+      nft add rule inet filter input log prefix \"fw-drop: \" drop
+    output: |
+      # nft list chain inet filter input
+      table inet filter {
+        chain input {
+          type filter hook input priority 0; policy drop;
+          ct state established,related accept
+          iif "lo" accept
+          tcp dport 443 accept
+          ip saddr 10.0.0.0/8 tcp dport 22 accept
+          log prefix "fw-drop: " drop
+        }
+      }
+    note:
+      fr: "La politique par défaut est `drop` : tout est refusé sauf les flux explicitement autorisés. SSH n'est accessible que depuis le réseau d'admin `10.0.0.0/8`, et le reste est journalisé pour la supervision."
+      en: "The default policy is `drop`: everything is refused except explicitly allowed flows. SSH is reachable only from the `10.0.0.0/8` admin network, and the rest is logged for monitoring."
+
+  - title:
+      fr: "SSH durci : clés et MFA, pas de mot de passe"
+      en: "Hardened SSH: keys and MFA, no passwords"
+    file: sshd_config
+    lang: ini
+    kind: secure
+    code: |
+      # /etc/ssh/sshd_config.d/hardening.conf - the identity layer for remote access.
+      # Password login is the vector for brute force; disable it entirely.
+      PasswordAuthentication no
+      PermitRootLogin no
+      PubkeyAuthentication yes
+
+      # Require BOTH a key AND a second factor (keyboard-interactive = TOTP via PAM).
+      # One stolen key is no longer enough to log in.
+      AuthenticationMethods publickey,keyboard-interactive
+
+      # Reduce the surface: no agent/X11 forwarding, short login grace.
+      AllowAgentForwarding no
+      X11Forwarding no
+      LoginGraceTime 20
+      MaxAuthTries 3
+    output: |
+      # sshd -t && systemctl reload ssh
+      # ssh user@web-01  ->  prompts for key, then for the TOTP code
+      Authenticated with partial success.
+      (user@web-01) Verification code:
+    note:
+      fr: "`PasswordAuthentication no` supprime la force brute, et `AuthenticationMethods publickey,keyboard-interactive` impose clé **et** second facteur. Une clé volée seule ne suffit plus à entrer."
+      en: "`PasswordAuthentication no` removes brute force, and `AuthenticationMethods publickey,keyboard-interactive` requires both a key **and** a second factor. A stolen key alone no longer gets in."
+
+  - title:
+      fr: "Vérifier qu'une sauvegarde se restaure vraiment"
+      en: "Verifying a backup actually restores"
+    file: verify-backup.sh
+    lang: bash
+    kind: secure
+    code: |
+      #!/usr/bin/env bash
+      # A backup you never restore is a hope, not a control. This test proves the
+      # backup layer works: restore to a scratch dir and compare a known checksum.
+      set -euo pipefail
+
+      BACKUP=/srv/backups/app-latest.tar.zst
+      SCRATCH=$(mktemp -d)
+
+      # Restore into an isolated scratch directory (never over live data).
+      zstd -dc \"$BACKUP\" | tar -x -C \"$SCRATCH\"
+
+      # Compare against the checksum recorded when the backup was taken.
+      if sha256sum -c --status \"$SCRATCH/app/manifest.sha256\"; then
+        echo \"RESTORE OK: backup is usable\"
+      else
+        echo \"RESTORE FAILED: backup is corrupt - fix before you need it\" >&2
+        exit 1
+      fi
+
+      rm -rf \"$SCRATCH\"
+    output: |
+      RESTORE OK: backup is usable
+    note:
+      fr: "On restaure dans un dossier jetable et on compare les empreintes : la sauvegarde est prouvée utilisable **avant** l'incident. C'est la couche qui neutralise un rançongiciel."
+      en: "You restore into a throwaway directory and compare checksums: the backup is proven usable **before** the incident. This is the layer that neutralizes ransomware."
+
+mistake:
+  fr: |
+    **Croire qu'une seule couche « forte » suffit.**
+
+    « On a un pare-feu » ou « on a un WAF » rassure à tort. Un pare-feu laisse forcément passer le trafic
+    légitime (443), et c'est souvent par là que passe l'attaque applicative. De même, durcir parfaitement un
+    hôte sans supervision ni sauvegarde laisse aveugle et sans plan B. La défense en profondeur n'est pas une
+    option plus coûteuse : c'est l'acceptation qu'aucune barrière n'est parfaite, donc qu'il en faut
+    plusieurs, indépendantes, pour qu'une faille dans l'une soit rattrapée par les autres.
+  en: |
+    **Believing one "strong" layer is enough.**
+
+    "We have a firewall" or "we have a WAF" gives false comfort. A firewall must let legitimate traffic
+    through (443), and that is often exactly where the application attack travels. Likewise, perfectly
+    hardening a host with no monitoring and no backup leaves you blind and without a plan B. Defense in depth
+    is not a pricier option: it is the acceptance that no barrier is perfect, so you need several,
+    independent, so that a breach in one is caught by the others.
+
+bestPractice:
+  fr: |
+    - **Supposer la brèche** : concevoir chaque service en se demandant « s'il est compromis, qu'atteint-il ? ».
+    - **Refuser par défaut** : pare-feu, droits et accès partent de zéro, on n'ouvre que le strict nécessaire.
+    - **Moindre privilège partout** : comptes de service dédiés, `sudoers` minimal, jamais root « au cas où ».
+    - **Identité forte** : MFA sur tout accès d'administration, pas d'authentification par mot de passe sur SSH.
+    - **Sauvegardes testées** : une restauration régulièrement vérifiée, hors ligne, pour survivre à un rançongiciel.
+    - **Superviser et centraliser** : les journaux partent hors de l'hôte pour qu'on voie l'attaque qui a franchi les couches.
+  en: |
+    - **Assume breach**: design each service by asking "if this is compromised, what does it reach?".
+    - **Deny by default**: firewall, rights and access start from zero, you open only the strict minimum.
+    - **Least privilege everywhere**: dedicated service accounts, minimal `sudoers`, never root "just in case".
+    - **Strong identity**: MFA on every admin access, no password authentication on SSH.
+    - **Tested backups**: a regularly verified, offline restore, so you survive ransomware.
+    - **Monitor and centralize**: logs leave the host so you see the attack that crossed the layers.
+
+exercise:
+  statement:
+    fr: |
+      Un serveur web expose une API en 443 et se connecte à une base PostgreSQL. L'application tourne
+      aujourd'hui en `root` et la base est sur le même hôte, accessible depuis Internet. Proposez **trois
+      couches** défensives concrètes (une par domaine : réseau, hôte, privilège) qui réduisent le rayon de
+      souffle si l'API est compromise.
+    en: |
+      A web server exposes an API on 443 and connects to a PostgreSQL database. Today the app runs as `root`
+      and the database is on the same host, reachable from the Internet. Propose **three** concrete defensive
+      layers (one per domain: network, host, privilege) that shrink the blast radius if the API is
+      compromised.
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      # Layer 1 - Network (segmentation):
+      #   Move PostgreSQL to a separate DB subnet with no route from the Internet.
+      #   Firewall: only the web host's IP may reach 5432/tcp; everyone else is dropped.
+
+      # Layer 2 - Host (hardening + surface reduction):
+      #   Remove unused packages, mount /tmp noexec,nosuid, enable unattended security
+      #   upgrades, and ship auditd logs to a central SIEM off the host.
+
+      # Layer 3 - Privilege (least privilege):
+      #   Run the API as a dedicated 'appsvc' account, never root.
+      #   Give its DB user rights only on its own schema (SELECT/INSERT/UPDATE),
+      #   never SUPERUSER. A stolen API token then cannot drop the whole database.
+    note:
+      fr: "Chaque couche limite ce qu'atteint une API compromise : elle ne voit plus la base directement, l'hôte est durci et surveillé, et le compte applicatif ne peut pas tout détruire."
+      en: "Each layer limits what a compromised API reaches: it no longer sees the database directly, the host is hardened and watched, and the app account cannot destroy everything."
+
+quiz:
+  - q:
+      fr: "Quel est le principe central de la défense en profondeur ?"
+      en: "What is the central principle of defense in depth?"
+    options:
+      fr:
+        - "Empiler plusieurs couches indépendantes car aucune n'est parfaite"
+        - "Choisir le meilleur pare-feu du marché et s'y fier"
+        - "Chiffrer tout le disque et ne rien faire d'autre"
+        - "Interdire totalement l'accès à Internet"
+      en:
+        - "Stacking several independent layers because none is perfect"
+        - "Picking the best firewall on the market and trusting it"
+        - "Encrypting the whole disk and doing nothing else"
+        - "Blocking Internet access entirely"
+    answer: 0
+    why:
+      fr: "La défense en profondeur suppose qu'une couche cédera : on en empile plusieurs, indépendantes, pour qu'une faille dans l'une soit rattrapée par les autres."
+      en: "Defense in depth assumes one layer will give way: you stack several, independent, so a breach in one is caught by the others."
+  - q:
+      fr: "Quelle couche réduit le déplacement latéral après qu'un attaquant a pris pied sur un hôte ?"
+      en: "Which layer reduces lateral movement after an attacker gets a foothold on a host?"
+    options:
+      fr:
+        - "Les sauvegardes hors ligne"
+        - "La segmentation réseau"
+        - "L'augmentation de la mémoire"
+        - "La rotation des logs"
+      en:
+        - "Offline backups"
+        - "Network segmentation"
+        - "Adding more memory"
+        - "Log rotation"
+    answer: 1
+    why:
+      fr: "La segmentation isole les zones : un hôte compromis ne voit pas toute l'infrastructure, ce qui limite le déplacement latéral."
+      en: "Segmentation isolates zones: a compromised host cannot see the whole infrastructure, which limits lateral movement."
+  - q:
+      fr: "Pourquoi tester régulièrement la restauration d'une sauvegarde ?"
+      en: "Why regularly test restoring a backup?"
+    options:
+      fr:
+        - "Pour libérer de l'espace disque"
+        - "Pour accélérer le serveur de production"
+        - "Parce qu'une sauvegarde jamais restaurée peut être corrompue le jour où on en a besoin"
+        - "Parce que la loi l'impose partout"
+      en:
+        - "To free up disk space"
+        - "To speed up the production server"
+        - "Because a backup never restored may be corrupt the day you need it"
+        - "Because the law requires it everywhere"
+    answer: 2
+    why:
+      fr: "Une sauvegarde non testée est un espoir, pas un contrôle : seul un essai de restauration prouve qu'elle est utilisable face à un rançongiciel."
+      en: "An untested backup is a hope, not a control: only a restore test proves it is usable against ransomware."
+  - q:
+      fr: "Quelle mesure applique le moindre privilège à une application web ?"
+      en: "Which measure applies least privilege to a web application?"
+    options:
+      fr:
+        - "Lui donner un accès SSH root pour simplifier le déploiement"
+        - "La faire tourner en root « au cas où »"
+        - "Ouvrir tous les ports du pare-feu"
+        - "La faire tourner sous un compte de service dédié aux droits limités"
+      en:
+        - "Giving it root SSH access to simplify deployment"
+        - "Running it as root \"just in case\""
+        - "Opening every firewall port"
+        - "Running it under a dedicated service account with limited rights"
+    answer: 3
+    why:
+      fr: "Un compte de service dédié n'a que les droits de sa tâche : si l'application est compromise, l'attaquant hérite d'un compte restreint, pas de root."
+      en: "A dedicated service account holds only its task's rights: if the app is compromised, the attacker inherits a restricted account, not root."
+  - q:
+      fr: "Que signifie concevoir un système en « assume breach » ?"
+      en: "What does designing a system as \"assume breach\" mean?"
+    options:
+      fr:
+        - "Supposer qu'une partie est déjà compromise et limiter jusqu'où l'attaquant peut aller"
+        - "Supposer qu'aucune attaque n'arrivera jamais"
+        - "Désactiver toute la supervision pour gagner du temps"
+        - "Confier toute la sécurité à un seul outil"
+      en:
+        - "Assuming part of it is already compromised and limiting how far the attacker can go"
+        - "Assuming no attack will ever happen"
+        - "Disabling all monitoring to save time"
+        - "Handing all security to a single tool"
+    answer: 0
+    why:
+      fr: "« Assume breach » conçoit le système en supposant une compromission partielle et cherche à réduire le rayon de souffle par l'isolation, le moindre privilège et la détection."
+      en: "\"Assume breach\" designs the system assuming partial compromise and seeks to shrink the blast radius through isolation, least privilege and detection."

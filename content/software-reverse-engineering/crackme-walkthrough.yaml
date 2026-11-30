@@ -1,0 +1,398 @@
+description:
+  fr: "Résoudre pas à pas un CrackMe que VOUS compilez : analyser la vérification d'un numéro de série en statique (objdump, Ghidra) puis en dynamique (gdb) pour comprendre le contrôle."
+  en: "Solve step by step a CrackMe YOU compile: analyse a serial-number check statically (objdump, Ghidra) then dynamically (gdb) to understand the check."
+duration: 30
+
+intro:
+  fr: |
+    Un **CrackMe** est un petit programme-défi : il demande un **numéro de série** (une clé) et affiche
+    « correct » ou « incorrect ». Le but pédagogique n'est pas de « pirater », mais de **comprendre comment un
+    contrôle de licence fonctionne** — et donc pourquoi un contrôle fait **côté client** est si fragile.
+
+    L'analogie : c'est un cadenas à combinaison que vous avez vous-même fabriqué. En l'ouvrant et en regardant les
+    rouages, vous apprenez comment la combinaison est vérifiée. Vous ne cambriolez personne : vous étudiez votre
+    propre mécanisme pour en construire un meilleur ensuite.
+
+    Dans cette leçon, vous **compilez vous-même** un CrackMe en C, puis vous en analysez la vérification du série
+    de deux façons : en **statique** (lire le code sans l'exécuter, avec `objdump` et Ghidra) et en **dynamique**
+    (observer l'exécution avec `gdb`). **Rappel d'autorisation :** on n'analyse **que** des binaires que l'on
+    possède ou a le droit d'étudier — ici, celui que vous venez de compiler, ou un CrackMe de `crackmes.one`.
+    Rétro-concevoir un logiciel commercial protégé peut violer sa licence et la loi.
+  en: |
+    A **CrackMe** is a small challenge program: it asks for a **serial number** (a key) and prints "correct" or
+    "wrong". The teaching goal is not to "crack", but to **understand how a licence check works** — and therefore
+    why a check done on the **client side** is so fragile.
+
+    The analogy: it is a combination lock you built yourself. By opening it and watching the gears, you learn how
+    the combination is verified. You burgle no one: you study your own mechanism to build a better one afterwards.
+
+    In this lesson, you **compile the CrackMe yourself** in C, then analyse its serial check in two ways:
+    **statically** (reading the code without running it, with `objdump` and Ghidra) and **dynamically** (watching
+    execution with `gdb`). **Authorization reminder:** you analyse **only** binaries you own or are allowed to
+    study — here the one you just compiled, or a CrackMe from `crackmes.one`. Reverse-engineering protected
+    commercial software can breach its licence and the law.
+
+sections:
+  - heading:
+      fr: "Comprendre la cible : un contrôle de série calculé"
+      en: "Understanding the target: a computed serial check"
+    body:
+      fr: |
+        Le CrackMe ci-dessous ne compare pas la clé à une chaîne stockée en clair : il **calcule** la valeur
+        attendue caractère par caractère. C'est important, car `strings` ne révélera alors **pas** la clé : il
+        faudra lire la **logique**, pas chercher un secret écrit.
+
+        La vérification tient en une formule : pour chaque position `i`, le caractère attendu vaut
+        `(i*7 + 42) % 95 + 32`. Une clé est valide si elle fait 8 caractères et respecte cette formule à chaque
+        position. L'analyste doit donc **reconstituer la formule** à partir du code machine.
+
+        Deux approches se complètent :
+
+        - **Statique** : lire le désassemblage (`objdump`) ou le pseudo-C décompilé (Ghidra) pour retrouver la
+          boucle et le calcul, sans exécuter le programme.
+        - **Dynamique** : lancer le programme sous `gdb`, poser un point d'arrêt sur la comparaison et **lire les
+          valeurs réelles** en mémoire au moment où elles sont calculées.
+
+        Face à un contrôle calculé, le dynamique est souvent le plus rapide : on laisse le programme calculer la
+        valeur attendue, puis on la lit.
+      en: |
+        The CrackMe below does not compare the key to a clear-text stored string: it **computes** the expected
+        value character by character. This matters, because `strings` will then **not** reveal the key: you must
+        read the **logic**, not look for a written secret.
+
+        The check fits in one formula: for each position `i`, the expected character is `(i*7 + 42) % 95 + 32`. A
+        key is valid if it is 8 characters long and matches this formula at each position. The analyst must
+        therefore **reconstruct the formula** from the machine code.
+
+        Two approaches complement each other:
+
+        - **Static**: read the disassembly (`objdump`) or the decompiled pseudo-C (Ghidra) to recover the loop and
+          the computation, without running the program.
+        - **Dynamic**: run the program under `gdb`, set a breakpoint on the comparison and **read the real values**
+          in memory at the moment they are computed.
+
+        Faced with a computed check, dynamic is often fastest: you let the program compute the expected value,
+        then read it.
+  - heading:
+      fr: "La méthode : du désassemblage à la clé"
+      en: "The method: from disassembly to the key"
+    body:
+      fr: |
+        La démarche est toujours la même, du plus simple au plus précis :
+
+        | Étape | Outil | Ce qu'on cherche |
+        |---|---|---|
+        | 1. Repérage | `strings`, exécution | Messages, format attendu de la clé |
+        | 2. Statique | `objdump -d`, Ghidra | La boucle de vérification et le calcul |
+        | 3. Dynamique | `gdb` | Les valeurs réelles comparées à l'exécution |
+
+        En statique, on cherche la **comparaison** (`cmp`) et le **saut conditionnel** (`je`/`jne`) qui décident
+        entre « correct » et « incorrect ». Juste avant, le code calcule la valeur attendue : c'est là qu'est la
+        formule. Ghidra affiche souvent directement quelque chose comme `expected = (i * 7 + 42) % 95 + 32`.
+
+        En dynamique, on pose un point d'arrêt sur la comparaison, on lance avec une clé quelconque, et on
+        **inspecte les registres** : l'un contient le caractère saisi, l'autre le caractère attendu. En notant les
+        8 valeurs attendues, on reconstitue la clé sans jamais « deviner ». La leçon défensive est claire : tout ce
+        que le client calcule, l'analyste peut le lire — un contrôle de licence purement local est contournable.
+      en: |
+        The approach is always the same, from simplest to most precise:
+
+        | Step | Tool | What you look for |
+        |---|---|---|
+        | 1. Recon | `strings`, running it | Messages, expected key format |
+        | 2. Static | `objdump -d`, Ghidra | The verification loop and the computation |
+        | 3. Dynamic | `gdb` | The real values compared at runtime |
+
+        In static, you look for the **comparison** (`cmp`) and the **conditional jump** (`je`/`jne`) that decide
+        between "correct" and "wrong". Just before, the code computes the expected value: that is where the formula
+        is. Ghidra often shows directly something like `expected = (i * 7 + 42) % 95 + 32`.
+
+        In dynamic, you set a breakpoint on the comparison, run with any key, and **inspect the registers**: one
+        holds the entered character, the other the expected one. By noting the 8 expected values, you reconstruct
+        the key without ever "guessing". The defensive lesson is clear: whatever the client computes, the analyst
+        can read — a purely local licence check is bypassable.
+
+examples:
+  - title:
+      fr: "Le CrackMe que vous compilez vous-même"
+      en: "The CrackMe you compile yourself"
+    file: crackme.c
+    lang: c
+    kind: neutral
+    code: |
+      #include <stdio.h>
+      #include <string.h>
+
+      // You compile THIS yourself, so analysing it afterwards is fully legal.
+      // The valid serial is COMPUTED, not stored, so 'strings' will not reveal it.
+      // Rule: for each position i, the expected byte is (i*7 + 42) % 95 + 32.
+      int check(const char *key) {
+          if (strlen(key) != 8) return 0;          // the key must be exactly 8 chars
+          for (int i = 0; i < 8; i++) {
+              int expected = (i * 7 + 42) % 95 + 32;  // this is the whole secret
+              if ((unsigned char)key[i] != expected)  // compare entered vs computed
+                  return 0;
+          }
+          return 1;
+      }
+
+      int main(int argc, char **argv) {
+          if (argc != 2) {
+              puts("Usage: ./crackme <serial>");
+              return 1;
+          }
+          if (check(argv[1])) {
+              puts("Correct serial! Well done.");
+              return 0;
+          }
+          puts("Wrong serial.");
+          return 1;
+      }
+    output: |
+      $ gcc -o crackme crackme.c
+      $ ./crackme hello
+      Wrong serial.
+      $ ./crackme JQX_fmt{
+      Correct serial! Well done.
+    note:
+      fr: "Le série valide (`JQX_fmt{`) n'est écrit nulle part : il est calculé. C'est exactement le cas où `strings` échoue et où il faut lire la logique, en statique puis en dynamique."
+      en: "The valid serial (`JQX_fmt{`) is written nowhere: it is computed. This is exactly the case where `strings` fails and you must read the logic, statically then dynamically."
+  - title:
+      fr: "Repérage : strings ne suffit pas"
+      en: "Recon: strings is not enough"
+    file: recon.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # First reflex: list readable strings. Here it only shows the messages,
+      # NOT the serial, because the serial is computed at runtime, not stored.
+      strings ./crackme | grep -i -E "serial|correct|wrong|usage"
+
+      # Takeaway: when strings reveals nothing, the check is computed -> move to
+      # static (objdump/Ghidra) to read the formula, or dynamic (gdb) to read the values.
+    output: |
+      Usage: ./crackme <serial>
+      Correct serial! Well done.
+      Wrong serial.
+    note:
+      fr: "Les messages apparaissent mais pas la clé : le contrôle est calculé. C'est le signal qu'il faut passer à l'analyse statique ou dynamique pour reconstituer la formule."
+      en: "The messages show but not the key: the check is computed. That is the signal to move to static or dynamic analysis to reconstruct the formula."
+  - title:
+      fr: "Analyse statique : la formule dans le pseudo-C de Ghidra"
+      en: "Static analysis: the formula in Ghidra's pseudo-C"
+    file: ghidra_check.c
+    lang: c
+    kind: neutral
+    code: |
+      // Decompiled view of check() as Ghidra typically renders it (names cleaned up).
+      // Reading this recovers the formula WITHOUT running the program (static analysis).
+      int check(char *key) {
+          if (strlen(key) != 8) {
+              return 0;
+          }
+          for (int i = 0; i < 8; i = i + 1) {
+              // The expected byte is derived from the index: this IS the serial logic.
+              int expected = (i * 7 + 42) % 95 + 32;
+              if ((int)(byte)key[i] != expected) {
+                  return 0;   // one mismatch -> rejected
+              }
+          }
+          return 1;           // all 8 match -> accepted
+      }
+    output: |
+      objdump -d -M intel ./crackme | grep -A 2 "cmp"
+      -> the cmp + jne pair is the decision; the arithmetic above it is the formula.
+    note:
+      fr: "Ghidra reconstitue la formule `(i*7+42)%95+32` en clair : l'analyse statique suffit déjà à calculer la clé à la main. Le secret calculé n'est pas mieux caché qu'un secret écrit."
+      en: "Ghidra reconstructs the formula `(i*7+42)%95+32` in clear: static analysis alone already lets you compute the key by hand. A computed secret is no better hidden than a written one."
+  - title:
+      fr: "Analyse dynamique : lire les octets attendus dans gdb"
+      en: "Dynamic analysis: reading the expected bytes in gdb"
+    file: gdb_crackme.txt
+    lang: text
+    kind: neutral
+    code: |
+      # Run YOUR binary under gdb and read the expected byte the program computes,
+      # one position at a time. No guessing: the program tells us the answer.
+      $ gdb -q ./crackme
+      (gdb) break check            # stop inside the verification function
+      (gdb) run AAAAAAAA           # any 8-char key so we reach the loop
+      (gdb) # step to the comparison; 'expected' lives in a register, 'key[i]' in another
+      (gdb) # print the computed expected value for i = 0:
+      (gdb) print (42 % 95) + 32
+      $1 = 74                      # 74 = 'J'  -> first char of the serial
+      (gdb) # repeat for i = 1..7, or just read 'expected' at each loop iteration:
+      (gdb) # i=1 ->81 'Q', i=2 ->88 'X', i=3 ->95 '_', i=4 ->102 'f',
+      (gdb) #  i=5 ->109 'm', i=6 ->116 't', i=7 ->123 '{'  => serial = JQX_fmt{
+    output: |
+      Collected expected bytes: 74 81 88 95 102 109 116 123
+      As ASCII: J Q X _ f m t {   ->   serial = JQX_fmt{
+    note:
+      fr: "gdb laisse le programme calculer lui-même chaque octet attendu : on les relève et on obtient `JQX_fmt{`. Le dynamique court-circuite le calcul manuel de la formule."
+      en: "gdb lets the program compute each expected byte itself: you read them off and get `JQX_fmt{`. Dynamic analysis short-circuits computing the formula by hand."
+
+mistake:
+  fr: |
+    **Croire qu'un numéro de série « calculé » (et non stocké en clair) est protégé.** Beaucoup pensent qu'en
+    évitant de stocker la clé, on la cache. C'est faux : la **logique** de calcul est, elle, dans le binaire.
+    Ghidra la reconstitue en pseudo-C lisible, et `gdb` laisse carrément le programme calculer la valeur attendue
+    sous vos yeux. Que le secret soit écrit ou calculé, il est **côté client**, donc récupérable. La vraie
+    protection d'une licence ne peut pas vivre uniquement dans le binaire distribué : elle doit être validée
+    côté serveur, sujet des leçons suivantes.
+  en: |
+    **Believing a "computed" serial number (not stored in clear) is protected.** Many think that by avoiding
+    storing the key, they hide it. It is not so: the computation **logic** is in the binary. Ghidra reconstructs
+    it into readable pseudo-C, and `gdb` simply lets the program compute the expected value before your eyes.
+    Whether the secret is written or computed, it is **client-side**, so recoverable. Real licence protection
+    cannot live only in the shipped binary: it must be validated server-side, the topic of the next lessons.
+
+bestPractice:
+  fr: |
+    - **Commencer par `strings`** : si la clé n'apparaît pas, le contrôle est calculé, pas stocké.
+    - **Lire la décision** : repérer la comparaison (`cmp`) et le saut conditionnel qui tranchent correct/incorrect.
+    - **Alterner statique et dynamique** : Ghidra donne la formule, `gdb` donne les valeurs réelles — les deux se complètent.
+    - **Renommer dans Ghidra** au fil de l'analyse pour transformer le pseudo-code en logique lisible.
+    - **N'analyser que ce qui vous appartient** : votre propre CrackMe, un défi de `crackmes.one`, un binaire dont la licence l'autorise.
+  en: |
+    - **Start with `strings`**: if the key does not appear, the check is computed, not stored.
+    - **Read the decision**: spot the comparison (`cmp`) and the conditional jump that decides correct/wrong.
+    - **Alternate static and dynamic**: Ghidra gives the formula, `gdb` gives the real values — both complement each other.
+    - **Rename in Ghidra** as you go to turn pseudo-code into readable logic.
+    - **Only analyse what you own**: your own CrackMe, a `crackmes.one` challenge, a binary whose licence allows it.
+
+exercise:
+  statement:
+    fr: |
+      Vous compilez vous-même un CrackMe dont la fonction de vérification est :
+
+      ```c
+      int check(const char *key) {
+          for (int i = 0; i < 4; i++)
+              if ((unsigned char)key[i] != 65 + i * 2) return 0;  // 'A', 'C', 'E', 'G'
+          return 1;
+      }
+      ```
+
+      1. Quelle clé est acceptée, et comment la trouver sans « deviner » ?
+      2. Expliquez pourquoi `strings` ne la révèle pas, mais Ghidra ou gdb si.
+    en: |
+      You compile yourself a CrackMe whose verification function is:
+
+      ```c
+      int check(const char *key) {
+          for (int i = 0; i < 4; i++)
+              if ((unsigned char)key[i] != 65 + i * 2) return 0;  // 'A', 'C', 'E', 'G'
+          return 1;
+      }
+      ```
+
+      1. Which key is accepted, and how do you find it without "guessing"?
+      2. Explain why `strings` does not reveal it, but Ghidra or gdb do.
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      # 1. The expected byte at position i is 65 + i*2:
+      #    i=0 -> 65 'A', i=1 -> 67 'C', i=2 -> 69 'E', i=3 -> 71 'G'
+      #    Accepted key = "ACEG". Found by READING the formula (static, Ghidra) or by
+      #    reading the computed 'expected' value at runtime (dynamic, gdb) - no guessing.
+
+      # 2. strings only lists stored byte sequences; here the key is never stored, it is
+      #    computed from the index, so strings shows nothing useful. Ghidra decompiles the
+      #    loop and shows "65 + i*2", and gdb lets the program compute each expected byte,
+      #    so both recover the key. Lesson: a computed client-side secret is still readable.
+    note:
+      fr: "La clé `ACEG` se déduit de la formule, pas d'une chaîne stockée. C'est pourquoi `strings` échoue alors que la lecture de la logique (Ghidra) ou l'exécution (gdb) la donnent."
+      en: "The key `ACEG` follows from the formula, not a stored string. That is why `strings` fails while reading the logic (Ghidra) or running it (gdb) yields it."
+
+quiz:
+  - q:
+      fr: "Pourquoi `strings` ne révèle-t-il pas la clé de ce CrackMe ?"
+      en: "Why does `strings` not reveal this CrackMe's key?"
+    options:
+      fr:
+        - "Parce que la clé est calculée à l'exécution, pas stockée en clair"
+        - "Parce que le binaire est chiffré"
+        - "Parce que `strings` ne fonctionne que sur Windows"
+        - "Parce que la clé est trop courte"
+      en:
+        - "Because the key is computed at runtime, not stored in clear"
+        - "Because the binary is encrypted"
+        - "Because `strings` only works on Windows"
+        - "Because the key is too short"
+    answer: 0
+    why:
+      fr: "`strings` ne liste que des séquences d'octets déjà présentes ; ici la clé est produite par un calcul, donc absente du binaire sous forme écrite."
+      en: "`strings` only lists byte sequences already present; here the key is produced by a computation, so it is absent from the binary in written form."
+  - q:
+      fr: "Quel couple d'instructions marque la décision correct/incorrect ?"
+      en: "Which instruction pair marks the correct/wrong decision?"
+    options:
+      fr:
+        - "`push` et `pop`"
+        - "`mov` et `lea`"
+        - "`add` et `sub`"
+        - "`cmp` et le saut conditionnel (`je`/`jne`)"
+      en:
+        - "`push` and `pop`"
+        - "`mov` and `lea`"
+        - "`add` and `sub`"
+        - "`cmp` and the conditional jump (`je`/`jne`)"
+    answer: 3
+    why:
+      fr: "La comparaison `cmp` suivie d'un saut conditionnel `je`/`jne` est l'endroit où le programme choisit entre accepter et refuser la clé."
+      en: "The `cmp` comparison followed by a conditional jump `je`/`jne` is where the program chooses between accepting and rejecting the key."
+  - q:
+      fr: "Qu'apporte l'analyse dynamique avec gdb face à un contrôle calculé ?"
+      en: "What does dynamic analysis with gdb add against a computed check?"
+    options:
+      fr:
+        - "Elle chiffre le binaire"
+        - "Elle laisse le programme calculer la valeur attendue, qu'on lit directement"
+        - "Elle supprime la fonction de vérification"
+        - "Elle recompile le programme"
+      en:
+        - "It encrypts the binary"
+        - "It lets the program compute the expected value, which you read directly"
+        - "It deletes the verification function"
+        - "It recompiles the program"
+    answer: 1
+    why:
+      fr: "Avec un point d'arrêt sur la comparaison, gdb montre la valeur attendue calculée en mémoire : on la relève sans refaire le calcul à la main."
+      en: "With a breakpoint on the comparison, gdb shows the expected value computed in memory: you read it off without redoing the computation by hand."
+  - q:
+      fr: "Quelle est la différence entre analyse statique et dynamique ici ?"
+      en: "What is the difference between static and dynamic analysis here?"
+    options:
+      fr:
+        - "La statique lit le code sans l'exécuter ; la dynamique observe l'exécution"
+        - "La statique est illégale, la dynamique non"
+        - "Les deux nécessitent le code source"
+        - "La dynamique ne lit jamais les registres"
+      en:
+        - "Static reads the code without running it; dynamic watches execution"
+        - "Static is illegal, dynamic is not"
+        - "Both require the source code"
+        - "Dynamic never reads registers"
+    answer: 0
+    why:
+      fr: "La statique (objdump, Ghidra) lit la logique sans lancer le programme ; la dynamique (gdb) observe les valeurs réelles pendant l'exécution."
+      en: "Static (objdump, Ghidra) reads the logic without running the program; dynamic (gdb) watches the real values during execution."
+  - q:
+      fr: "Quelle leçon défensive tire-t-on de ce CrackMe ?"
+      en: "What defensive lesson do you draw from this CrackMe?"
+    options:
+      fr:
+        - "Calculer la clé au lieu de la stocker la rend introuvable"
+        - "Un débogueur est illégal à utiliser"
+        - "Un contrôle de licence purement côté client est contournable ; il faut valider côté serveur"
+        - "Compiler en C protège automatiquement la clé"
+      en:
+        - "Computing the key instead of storing it makes it impossible to find"
+        - "A debugger is illegal to use"
+        - "A purely client-side licence check is bypassable; validation must happen server-side"
+        - "Compiling in C automatically protects the key"
+    answer: 2
+    why:
+      fr: "Tout ce que le client calcule ou stocke est lisible (Ghidra, gdb) : une vérification de licence fiable doit être faite côté serveur, pas seulement dans le binaire."
+      en: "Anything the client computes or stores is readable (Ghidra, gdb): a reliable licence check must be done server-side, not only in the binary."

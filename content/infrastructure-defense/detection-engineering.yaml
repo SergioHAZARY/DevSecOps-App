@@ -1,0 +1,414 @@
+description:
+  fr: "Construire la détection : quoi journaliser, centraliser les logs (syslog, Wazuh, ELK), écrire des règles, les cartographier sur MITRE ATT&CK et régler les alertes contre le bruit."
+  en: "Building detection: what to log, centralizing logs (syslog, Wazuh, ELK), writing rules, mapping them to MITRE ATT&CK and tuning alerts against noise."
+duration: 35
+
+intro:
+  fr: |
+    La prévention finit toujours par échouer quelque part. La **détection** est ce qui vous prévient quand
+    c'est arrivé. Mais détecter n'est pas « tout enregistrer » : c'est journaliser les bons événements, les
+    rassembler au même endroit, et écrire des **règles** qui transforment des millions de lignes en quelques
+    alertes qui comptent. C'est le métier de la **detection engineering**.
+
+    L'analogie : un supermarché n'a pas une caméra qui filme dans le vide, il filme les caisses, les sorties
+    et la réserve — les endroits où un vol se produit — et un agent sait quel comportement déclenche une
+    vérification. Sans caméra au bon endroit, le vol passe ; avec une caméra partout mais personne pour
+    regarder, c'est pareil.
+
+    Dans cette leçon, vous allez décider **quoi journaliser**, comprendre pourquoi **centraliser** les logs
+    hors de l'hôte est vital, écrire une vraie **règle Sigma** (format portable), la relier au framework
+    **MITRE ATT&CK** qui nomme les techniques d'attaque, et apprendre à **régler** une alerte pour qu'elle
+    sonne sur l'attaque sans noyer l'analyste sous les faux positifs. Tout se fait sur VOS systèmes, en
+    construction purement défensive.
+  en: |
+    Prevention always fails somewhere eventually. **Detection** is what warns you when it has. But detecting
+    is not "record everything": it is logging the right events, gathering them in one place, and writing
+    **rules** that turn millions of lines into the few alerts that matter. This is the craft of **detection
+    engineering**.
+
+    The analogy: a supermarket does not point a camera at empty air, it films the tills, the exits and the
+    stockroom — the places where theft happens — and a guard knows which behavior triggers a check. Without a
+    camera in the right place, theft slips by; with cameras everywhere but no one watching, it is the same.
+
+    In this lesson you will decide **what to log**, understand why **centralizing** logs off the host is
+    vital, write a real **Sigma rule** (a portable format), map it to the **MITRE ATT&CK** framework that
+    names attack techniques, and learn to **tune** an alert so it fires on the attack without drowning the
+    analyst in false positives. Everything is done on YOUR systems, as purely defensive construction.
+
+sections:
+  - heading:
+      fr: "Quoi journaliser, et pourquoi centraliser"
+      en: "What to log, and why centralize"
+    body:
+      fr: |
+        On ne journalise pas tout : on journalise ce qui permet de **reconstituer une attaque**. Les sources
+        qui comptent le plus :
+
+        - **Authentification** : connexions réussies et échouées (SSH, sudo, consoles d'admin).
+        - **Exécution de processus** : quel binaire a lancé quel autre (parent/enfant), via auditd ou Sysmon.
+        - **Réseau** : connexions sortantes inhabituelles (beaconing, exfiltration).
+        - **Changements sensibles** : `sudoers`, tâches planifiées, nouveaux comptes, clés SSH.
+
+        Centraliser ces journaux **hors de l'hôte** est non négociable. Un attaquant qui obtient root efface
+        les logs locaux en une commande ; s'ils sont déjà partis vers un collecteur distant, la preuve
+        survit. Trois briques courantes :
+
+        | Brique | Rôle | Exemple |
+        |---|---|---|
+        | **Transport** | Envoyer les logs | rsyslog, Filebeat, agent Wazuh |
+        | **Stockage/recherche** | Indexer et interroger | Elasticsearch (ELK), OpenSearch |
+        | **Détection** | Appliquer des règles, alerter | Wazuh, règles Sigma |
+
+        La règle d'or : les logs voyagent **vers** le collecteur, jamais l'inverse, et le collecteur est sur
+        un réseau que l'hôte compromis ne peut pas administrer.
+      en: |
+        You do not log everything: you log what lets you **reconstruct an attack**. The sources that matter
+        most:
+
+        - **Authentication**: successful and failed logins (SSH, sudo, admin consoles).
+        - **Process execution**: which binary launched which other (parent/child), via auditd or Sysmon.
+        - **Network**: unusual outbound connections (beaconing, exfiltration).
+        - **Sensitive changes**: `sudoers`, scheduled tasks, new accounts, SSH keys.
+
+        Centralizing these logs **off the host** is non-negotiable. An attacker who gets root wipes local
+        logs in one command; if they have already left for a remote collector, the evidence survives. Three
+        common bricks:
+
+        | Brick | Role | Example |
+        |---|---|---|
+        | **Transport** | Ship the logs | rsyslog, Filebeat, Wazuh agent |
+        | **Storage/search** | Index and query | Elasticsearch (ELK), OpenSearch |
+        | **Detection** | Apply rules, alert | Wazuh, Sigma rules |
+
+        The golden rule: logs travel **to** the collector, never the other way, and the collector sits on a
+        network the compromised host cannot administer.
+  - heading:
+      fr: "Règles, MITRE ATT&CK et réglage contre le bruit"
+      en: "Rules, MITRE ATT&CK and tuning against noise"
+    body:
+      fr: |
+        Une **règle de détection** décrit un motif suspect dans les logs. Pour qu'elle soit portable d'un
+        SIEM à l'autre, on l'écrit souvent en **Sigma**, un format YAML standard que des convertisseurs
+        traduisent en requête Elasticsearch, Splunk ou autre.
+
+        Chaque règle gagne à être reliée à **MITRE ATT&CK**, une base de connaissances qui nomme les
+        **tactiques** (le *pourquoi* : accès initial, persistance, exfiltration) et les **techniques** (le
+        *comment*, ex. `T1110` Brute Force, `T1059` Command and Scripting Interpreter). Taguer une règle avec
+        son identifiant ATT&CK permet de mesurer sa **couverture** : quelles techniques sait-on détecter,
+        lesquelles sont des angles morts.
+
+        Reste le nerf de la guerre : le **réglage** (*tuning*). Une règle trop large génère des faux positifs,
+        l'analyste s'épuise et finit par ignorer les alertes (« fatigue d'alerte »). Une règle trop étroite
+        rate l'attaque. On règle en ajoutant des conditions (seuils, fenêtres de temps, exclusions de comptes
+        de service légitimes) jusqu'à ce que l'alerte sonne sur l'attaque **et presque rien d'autre**. Une
+        bonne alerte est actionnable : elle dit quoi regarder et quoi faire.
+      en: |
+        A **detection rule** describes a suspicious pattern in the logs. To make it portable across SIEMs, it
+        is often written in **Sigma**, a standard YAML format that converters translate into an
+        Elasticsearch, Splunk or other query.
+
+        Each rule benefits from being tied to **MITRE ATT&CK**, a knowledge base that names the **tactics**
+        (the *why*: initial access, persistence, exfiltration) and the **techniques** (the *how*, e.g.
+        `T1110` Brute Force, `T1059` Command and Scripting Interpreter). Tagging a rule with its ATT&CK ID
+        lets you measure its **coverage**: which techniques you can detect, which are blind spots.
+
+        Then comes the crux: **tuning**. A rule that is too broad generates false positives, the analyst burns
+        out and ends up ignoring alerts ("alert fatigue"). A rule too narrow misses the attack. You tune by
+        adding conditions (thresholds, time windows, exclusions of legitimate service accounts) until the
+        alert fires on the attack **and almost nothing else**. A good alert is actionable: it says what to
+        look at and what to do.
+
+examples:
+  - title:
+      fr: "Anti-modèle : logs seulement en local, aucune centralisation"
+      en: "Anti-pattern: logs only local, no centralization"
+    file: rsyslog-local-only.conf
+    lang: ini
+    kind: vulnerable
+    code: |
+      # /etc/rsyslog.conf - DANGEROUS: everything stays on the host only.
+      # No remote forwarding line at all. If the host is rooted, the attacker
+      # runs 'rm -rf /var/log/*' and every trace of the intrusion is gone.
+      module(load=\"imuxsock\")
+      module(load=\"imklog\")
+
+      # Logs written to local files - and nowhere else.
+      *.info;mail.none;authpriv.none;cron.none   /var/log/messages
+      authpriv.*                                 /var/log/secure
+
+      # (No 'action(type=\"omfwd\" ...)' target - nothing leaves this machine.)
+    output: |
+      # After the attacker gets root:
+      $ shred -u /var/log/secure /var/log/messages
+      # The only copy of the auth logs is destroyed. The SOC sees nothing.
+    note:
+      fr: "Sans ligne de transfert distant, les journaux ne survivent pas à une compromission root : l'attaquant les détruit et la détection devient aveugle. C'est l'erreur à ne jamais commettre."
+      en: "With no remote forwarding line, logs do not survive a root compromise: the attacker destroys them and detection goes blind. This is the mistake never to make."
+
+  - title:
+      fr: "Centraliser les logs vers un collecteur distant (TLS)"
+      en: "Centralizing logs to a remote collector (TLS)"
+    file: rsyslog-forward.conf
+    lang: ini
+    kind: secure
+    code: |
+      # /etc/rsyslog.d/10-forward.conf - ship logs off-host over TLS.
+      # Even if this machine is rooted, the collector already has the evidence.
+      global(
+        defaultNetstreamDriver=\"gtls\"
+        defaultNetstreamDriverCAFile=\"/etc/rsyslog.d/ca.pem\"
+      )
+
+      # Reliable, encrypted forwarding to the central SIEM on the admin network.
+      action(
+        type=\"omfwd\"
+        target=\"siem.internal\"
+        port=\"6514\"
+        protocol=\"tcp\"
+        StreamDriver=\"gtls\"
+        StreamDriverMode=\"1\"
+        StreamDriverAuthMode=\"x509/name\"
+        # Queue on disk so no log is lost if the collector is briefly unreachable.
+        queue.type=\"LinkedList\"
+        queue.filename=\"fwd_siem\"
+        action.resumeRetryCount=\"-1\"
+      )
+    output: |
+      # On the SIEM, auth events from web-01 arrive in real time:
+      # rsyslogd: omfwd: TLS connection to siem.internal:6514 established
+      Nov 30 10:14:02 web-01 sshd[2211]: Failed password for root from 198.51.100.7
+    note:
+      fr: "Les journaux partent chiffrés vers `siem.internal` et sont mis en file sur disque si le collecteur est indisponible. Un attaquant root ne peut plus effacer les preuves déjà parties."
+      en: "Logs leave encrypted to `siem.internal` and are queued on disk if the collector is unreachable. A root attacker can no longer erase evidence that has already left."
+
+  - title:
+      fr: "Règle Sigma : force brute SSH (MITRE T1110)"
+      en: "Sigma rule: SSH brute force (MITRE T1110)"
+    file: ssh-bruteforce.yml
+    lang: yaml
+    kind: secure
+    code: |
+      # A portable Sigma rule. A converter (sigma-cli) translates it into an
+      # Elasticsearch/Wazuh/Splunk query, so one rule covers many SIEMs.
+      title: Multiple Failed SSH Logins From One Source
+      id: 7b3c8e1a-2f4d-4a9b-9c1e-5d6f7a8b9c0d
+      status: stable
+      description: Detects SSH brute force - many failed logins from one IP in a short window.
+      logsource:
+        product: linux
+        service: sshd
+      detection:
+        selection:
+          program: sshd
+          message|contains: 'Failed password'
+        timeframe: 2m
+        condition: selection | count(message) by src_ip >= 10
+      fields:
+        - src_ip
+        - user
+      falsepositives:
+        - A misconfigured backup job retrying with a stale key
+      level: high
+      tags:
+        - attack.credential_access
+        - attack.t1110
+    output: |
+      # sigma convert -t es_qs ssh-bruteforce.yml
+      program:\"sshd\" AND message:*Failed\\ password*
+      # Alert fires: src_ip=198.51.100.7 produced 14 failures in 42s (>= 10 in 2m)
+    note:
+      fr: "La règle déclenche à partir de 10 échecs d'une même IP en 2 minutes et porte le tag `attack.t1110` : elle est reliée à MITRE ATT&CK, mesurable en couverture, et portable entre SIEM."
+      en: "The rule fires at 10 failures from one IP within 2 minutes and carries the `attack.t1110` tag: it is tied to MITRE ATT&CK, measurable as coverage, and portable across SIEMs."
+
+  - title:
+      fr: "Requête d'investigation : pivoter sur l'IP source"
+      en: "Investigation query: pivot on the source IP"
+    file: hunt-query.txt
+    lang: text
+    kind: neutral
+    code: |
+      # Lucene/KQL query run in Kibana (ELK) AFTER the Sigma alert fired.
+      # Goal: did the brute force succeed? Pivot from the attacking IP to any
+      # *successful* login, then to what that session did next.
+
+      # 1) Any accepted login from the flagged IP (did they get in?):
+      source.ip:"198.51.100.7" and event.action:"accepted-password"
+
+      # 2) If yes, widen to everything that user did in the next 30 minutes:
+      user.name:"deploy" and @timestamp >= "2026-11-30T10:14:00Z"
+        and @timestamp <= "2026-11-30T10:44:00Z"
+    output: |
+      # Result of query 1: 0 hits  -> brute force did NOT succeed.
+      # The alert was real but the attack failed (key-only SSH blocked it).
+      hits: 0
+    note:
+      fr: "Après l'alerte, on **pivote** : l'IP attaquante a-t-elle réussi une connexion ? Ici `0 hits` confirme que le durcissement SSH a tenu. La détection sert aussi à prouver qu'une attaque a échoué."
+      en: "After the alert you **pivot**: did the attacking IP succeed in a login? Here `0 hits` confirms SSH hardening held. Detection also serves to prove an attack failed."
+
+mistake:
+  fr: |
+    **Noyer l'analyste sous les alertes (fatigue d'alerte).**
+
+    Une règle trop large qui sonne sur chaque échec de connexion, sans seuil ni fenêtre de temps, génère des
+    centaines d'alertes par jour dont 99 % sont des erreurs de frappe d'utilisateurs légitimes. L'analyste
+    s'habitue à cliquer « ignorer », et le jour où la vraie attaque arrive, elle se perd dans le bruit. Une
+    détection non réglée est pire qu'inutile : elle crée un faux sentiment de sécurité tout en masquant les
+    vrais signaux. Il faut régler chaque règle (seuils, exclusions) et mesurer son taux de faux positifs.
+  en: |
+    **Drowning the analyst in alerts (alert fatigue).**
+
+    A rule too broad that fires on every failed login, with no threshold or time window, produces hundreds of
+    alerts a day of which 99% are legitimate users' typos. The analyst gets used to clicking "dismiss", and
+    the day the real attack comes it is lost in the noise. An untuned detection is worse than useless: it
+    creates a false sense of security while masking the real signals. You must tune each rule (thresholds,
+    exclusions) and measure its false-positive rate.
+
+bestPractice:
+  fr: |
+    - **Journaliser l'utile** : authentification, processus (parent/enfant), réseau sortant, changements sensibles.
+    - **Centraliser hors de l'hôte**, chiffré, pour que les preuves survivent à une compromission root.
+    - **Écrire les règles en Sigma** : portables entre SIEM, versionnées comme du code (*detection-as-code*).
+    - **Taguer avec MITRE ATT&CK** pour mesurer la couverture et repérer les angles morts.
+    - **Régler contre le bruit** : seuils, fenêtres de temps, exclusions documentées, suivi du taux de faux positifs.
+    - **Rendre l'alerte actionnable** : elle doit dire quoi regarder et quelle est la prochaine action.
+  en: |
+    - **Log what matters**: authentication, processes (parent/child), outbound network, sensitive changes.
+    - **Centralize off the host**, encrypted, so evidence survives a root compromise.
+    - **Write rules in Sigma**: portable across SIEMs, versioned like code (*detection-as-code*).
+    - **Tag with MITRE ATT&CK** to measure coverage and spot blind spots.
+    - **Tune against noise**: thresholds, time windows, documented exclusions, track the false-positive rate.
+    - **Make the alert actionable**: it must say what to look at and what the next action is.
+
+exercise:
+  statement:
+    fr: |
+      Une règle alerte à **chaque** commande `sudo` exécutée sur le parc. Les analystes reçoivent 400 alertes
+      par jour, toutes légitimes, et ne les lisent plus. Réécrivez l'idée de détection pour qu'elle ne sonne
+      que sur un usage **suspect** de `sudo`, et expliquez le réglage choisi.
+    en: |
+      A rule alerts on **every** `sudo` command run across the fleet. Analysts receive 400 alerts a day, all
+      legitimate, and stop reading them. Rewrite the detection idea so it only fires on **suspicious** `sudo`
+      usage, and explain the tuning you chose.
+  solution:
+    file: sudo-tuned.yml
+    lang: yaml
+    code: |
+      # Don't alert on 'sudo was used' - alert on 'sudo used to escape to a shell',
+      # which is the actual privilege-escalation pattern (MITRE T1548).
+      title: Suspicious Sudo Shell Escape
+      logsource:
+        product: linux
+        service: auth
+      detection:
+        selection:
+          program: sudo
+          command|contains:
+            - '/bin/sh'
+            - '/bin/bash'
+            - 'vi '
+            - 'less '
+        # Exclude the documented deploy account that legitimately runs a shell.
+        filter:
+          user: 'deploy-ci'
+        condition: selection and not filter
+      falsepositives:
+        - Admins doing genuine emergency shell work (verify out-of-band)
+      level: high
+      tags:
+        - attack.privilege_escalation
+        - attack.t1548
+    note:
+      fr: "On ne sonne plus sur « sudo utilisé » mais sur « sudo qui ouvre un shell/éditeur », avec une exclusion du compte CI légitime. Le volume chute de 400/jour à quelques alertes réellement suspectes."
+      en: "You no longer fire on \"sudo was used\" but on \"sudo opening a shell/editor\", excluding the legitimate CI account. Volume drops from 400/day to a few genuinely suspicious alerts."
+
+quiz:
+  - q:
+      fr: "Pourquoi centraliser les journaux hors de l'hôte est-il essentiel à la détection ?"
+      en: "Why is centralizing logs off the host essential to detection?"
+    options:
+      fr:
+        - "Pour que l'hôte démarre plus vite"
+        - "Pour qu'un attaquant devenu root ne puisse pas détruire les preuves"
+        - "Pour réduire la taille des paquets réseau"
+        - "Pour chiffrer automatiquement le disque local"
+      en:
+        - "So the host boots faster"
+        - "So an attacker who became root cannot destroy the evidence"
+        - "To reduce network packet size"
+        - "To automatically encrypt the local disk"
+    answer: 1
+    why:
+      fr: "Les logs locaux sont effaçables par un root : centralisés hors de l'hôte, ils survivent à la compromission et restent exploitables par le SOC."
+      en: "Local logs can be wiped by root: centralized off the host, they survive the compromise and remain usable by the SOC."
+  - q:
+      fr: "À quoi sert le framework MITRE ATT&CK pour une règle de détection ?"
+      en: "What does the MITRE ATT&CK framework do for a detection rule?"
+    options:
+      fr:
+        - "Il nomme les techniques d'attaque et permet de mesurer la couverture"
+        - "Il chiffre les règles pour les cacher"
+        - "Il remplace le SIEM"
+        - "Il supprime automatiquement les faux positifs"
+      en:
+        - "It names attack techniques and lets you measure coverage"
+        - "It encrypts rules to hide them"
+        - "It replaces the SIEM"
+        - "It automatically removes false positives"
+    answer: 0
+    why:
+      fr: "ATT&CK nomme tactiques et techniques (ex. T1110) ; taguer une règle avec son ID mesure la couverture et révèle les angles morts."
+      en: "ATT&CK names tactics and techniques (e.g. T1110); tagging a rule with its ID measures coverage and reveals blind spots."
+  - q:
+      fr: "Qu'est-ce que la « fatigue d'alerte » ?"
+      en: "What is \"alert fatigue\"?"
+    options:
+      fr:
+        - "Un SIEM qui tombe en panne sous la charge"
+        - "Le chiffrement trop lent des journaux"
+        - "L'habituation des analystes à ignorer des alertes trop nombreuses et majoritairement fausses"
+        - "Une attaque qui fatigue le pare-feu"
+      en:
+        - "A SIEM crashing under load"
+        - "Logs being encrypted too slowly"
+        - "Analysts getting used to ignoring too-numerous, mostly false alerts"
+        - "An attack that tires out the firewall"
+    answer: 2
+    why:
+      fr: "Trop d'alertes majoritairement fausses poussent l'analyste à tout ignorer ; la vraie attaque se perd alors dans le bruit. D'où la nécessité de régler les règles."
+      en: "Too many mostly-false alerts push the analyst to ignore everything; the real attack is then lost in the noise. Hence the need to tune rules."
+  - q:
+      fr: "Pourquoi écrire les règles de détection au format Sigma ?"
+      en: "Why write detection rules in Sigma format?"
+    options:
+      fr:
+        - "Parce que c'est le seul format que lit Linux"
+        - "Parce qu'il désactive le pare-feu"
+        - "Parce qu'il chiffre les mots de passe"
+        - "Parce qu'il est portable et se convertit vers plusieurs SIEM, et se versionne comme du code"
+      en:
+        - "Because it is the only format Linux reads"
+        - "Because it disables the firewall"
+        - "Because it encrypts passwords"
+        - "Because it is portable, converts to many SIEMs, and is versioned like code"
+    answer: 3
+    why:
+      fr: "Sigma est un format YAML standard qu'un convertisseur traduit en requête Elasticsearch, Splunk, etc. : une règle sert plusieurs SIEM et se gère en detection-as-code."
+      en: "Sigma is a standard YAML format a converter turns into an Elasticsearch, Splunk, etc. query: one rule serves many SIEMs and is managed as detection-as-code."
+  - q:
+      fr: "Quelle source de logs aide le plus à repérer un escalade de privilèges par processus ?"
+      en: "Which log source most helps spot a process-based privilege escalation?"
+    options:
+      fr:
+        - "La relation parent/enfant des processus (auditd, Sysmon)"
+        - "La température du CPU"
+        - "Le niveau de la batterie"
+        - "La luminosité de l'écran"
+      en:
+        - "The parent/child relationship of processes (auditd, Sysmon)"
+        - "The CPU temperature"
+        - "The battery level"
+        - "The screen brightness"
+    answer: 0
+    why:
+      fr: "Voir quel binaire en lance un autre révèle les enchaînements suspects (un service web qui lance un shell) ; c'est la base de la détection d'escalade."
+      en: "Seeing which binary launches which other reveals suspicious chains (a web service spawning a shell); it is the basis of escalation detection."

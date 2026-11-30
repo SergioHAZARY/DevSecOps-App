@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { Assistant } from "@/components/Assistant";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { getDictionary, localePath } from "@/lib/i18n";
@@ -32,6 +33,7 @@ export default async function LocaleLayout({
       <Header locale={locale} />
       <div className="flex w-full max-w-full flex-1 flex-col overflow-x-hidden pt-[var(--header-height)]">{children}</div>
       <Footer locale={locale} />
+      <Assistant locale={locale} t={dict.assistant} />
     </div>
   );
 }
