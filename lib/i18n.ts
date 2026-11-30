@@ -176,6 +176,8 @@ const fr = {
     save: "Enregistrer",
     remove: "Supprimer la clé",
     getKey: "Obtenir une clé",
+    offlineBanner: "Mode hors-ligne : réponses tirées des cours. Pour des réponses exactes rédigées et la recherche web, active l'IA en ligne.",
+    enable: "Activer",
   },
   code: {
     copy: "Copier",
@@ -510,6 +512,8 @@ const en: Dictionary = {
     save: "Save",
     remove: "Remove key",
     getKey: "Get a key",
+    offlineBanner: "Offline mode: answers from the courses. For exact written answers and web search, enable online AI.",
+    enable: "Enable",
   },
   code: {
     copy: "Copy",

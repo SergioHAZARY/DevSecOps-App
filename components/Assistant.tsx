@@ -43,6 +43,8 @@ export interface AssistantStrings {
   save: string;
   remove: string;
   getKey: string;
+  offlineBanner: string;
+  enable: string;
 }
 
 interface Message {
@@ -247,6 +249,14 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
           <SettingsPanel t={t} settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)} />
         ) : (
           <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+            {!settings.apiKey && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 p-2.5 text-xs">
+                <span className="min-w-0 flex-1">{t.offlineBanner}</span>
+                <Button type="button" size="sm" className="h-8 shrink-0" onClick={() => setShowSettings(true)}>
+                  {t.enable}
+                </Button>
+              </div>
+            )}
             {messages.length === 0 && (
               <>
                 <div className="rounded-lg bg-muted/60 p-3 text-sm">{t.welcome}</div>

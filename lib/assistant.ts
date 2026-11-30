@@ -50,15 +50,36 @@ export function tokenize(s: string): string[] {
     .filter((w) => w.length >= 2 && !STOPWORDS.has(w));
 }
 
-/** Score a document for the query tokens (title/keywords weighted above body). */
-function scoreDoc(queryTokens: string[], doc: AssistantDoc): number {
+/**
+ * Inverse-document-frequency weight per query token: a term that appears in few
+ * lessons (e.g. "rockyou") is far more discriminating than a common one (e.g.
+ * "linux"), so matching it should weigh much more. Computed once per query.
+ */
+function buildIdf(queryTokens: string[], docs: AssistantDoc[]): Record<string, number> {
+  const n = docs.length || 1;
+  const idf: Record<string, number> = {};
+  for (const tok of new Set(queryTokens)) {
+    let df = 0;
+    for (const d of docs) {
+      const hay = deburr((d.title + " " + d.keywords + " " + d.course + " " + d.module + " " + d.text).toLowerCase());
+      if (hay.includes(tok)) df++;
+    }
+    // +0.5 floor so a common term still counts a little; rare terms dominate.
+    idf[tok] = Math.log(1 + n / Math.max(df, 1)) + 0.5;
+  }
+  return idf;
+}
+
+/** Score a document for the query tokens, weighting title/keywords and rare terms higher. */
+function scoreDoc(queryTokens: string[], doc: AssistantDoc, idf: Record<string, number>): number {
   const title = " " + deburr(doc.title.toLowerCase()) + " ";
   const keywords = " " + deburr((doc.keywords + " " + doc.course + " " + doc.module).toLowerCase()) + " ";
   const body = deburr(doc.text.toLowerCase());
   let score = 0;
   for (const tok of new Set(queryTokens)) {
-    if (title.includes(" " + tok)) score += 8;
-    if (keywords.includes(" " + tok)) score += 4;
+    const w = idf[tok] ?? 1;
+    if (title.includes(" " + tok)) score += 8 * w;
+    if (keywords.includes(" " + tok)) score += 4 * w;
     // term frequency in the body, capped so one long doc cannot dominate
     let occ = 0;
     let idx = body.indexOf(tok);
@@ -66,7 +87,7 @@ function scoreDoc(queryTokens: string[], doc: AssistantDoc): number {
       occ++;
       idx = body.indexOf(tok, idx + tok.length);
     }
-    score += occ;
+    score += occ * w;
   }
   return score;
 }
@@ -98,8 +119,9 @@ function bestSentences(queryTokens: string[], doc: AssistantDoc, max = 3): strin
 export function rankDocs(query: string, docs: AssistantDoc[], topK = 3): AssistantDoc[] {
   const queryTokens = tokenize(query);
   if (queryTokens.length === 0) return [];
+  const idf = buildIdf(queryTokens, docs);
   return docs
-    .map((doc) => ({ doc, score: scoreDoc(queryTokens, doc) }))
+    .map((doc) => ({ doc, score: scoreDoc(queryTokens, doc, idf) }))
     .filter((r) => r.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, topK)
@@ -111,15 +133,16 @@ export function ask(query: string, docs: AssistantDoc[], topK = 3): AssistantAns
   if (queryTokens.length === 0 || docs.length === 0) {
     return { found: false, answer: "", sources: [] };
   }
+  const idf = buildIdf(queryTokens, docs);
   const ranked = docs
-    .map((doc) => ({ doc, score: scoreDoc(queryTokens, doc) }))
+    .map((doc) => ({ doc, score: scoreDoc(queryTokens, doc, idf) }))
     .filter((r) => r.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, topK);
 
   // Require a minimum confidence so off-topic questions fall through to the
   // "not in the courses" path instead of returning a weak, misleading match.
-  if (ranked.length === 0 || ranked[0].score < 6) {
+  if (ranked.length === 0 || ranked[0].score < 3) {
     return { found: false, answer: "", sources: ranked.map((r) => toSource(r.doc)) };
   }
 
