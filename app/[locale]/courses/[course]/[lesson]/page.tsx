@@ -6,6 +6,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 import { CompleteButton } from "@/components/LessonStatus";
 import { Markdown } from "@/components/Markdown";
 import { Quiz, type QuizItem } from "@/components/Quiz";
+import { ReadAloud } from "@/components/ReadAloud";
 import { Sidebar } from "@/components/Sidebar";
 import { ExerciseSolution } from "@/components/ExerciseSolution";
 import { TableOfContents, type TocItem } from "@/components/TableOfContents";
@@ -101,6 +102,9 @@ export default async function LessonPage({
             <Clock className="size-4" aria-hidden="true" />
             {lesson.duration} {dict.lesson.readingTime}
           </p>
+
+          {/* offline voice: reads the whole lesson aloud (male voice, works offline) */}
+          <ReadAloud locale={locale} t={dict.readAloud} className="mt-4" />
 
           {/* intro */}
           <section id="intro" className="mt-6 scroll-mt-20">

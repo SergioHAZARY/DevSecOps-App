@@ -30,7 +30,7 @@ export default async function LocaleLayout({
         {dict.skipToContent}
       </a>
       <Header locale={locale} />
-      <div className="flex flex-1 flex-col pt-[var(--header-height)]">{children}</div>
+      <div className="flex w-full max-w-full flex-1 flex-col overflow-x-hidden pt-[var(--header-height)]">{children}</div>
       <Footer locale={locale} />
     </div>
   );
