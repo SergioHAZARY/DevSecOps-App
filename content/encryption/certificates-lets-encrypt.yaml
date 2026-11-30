@@ -1,0 +1,351 @@
+description:
+  fr: "Les certificats X.509, la chaîne de confiance des autorités (CA), et l'obtention/renouvellement automatique de certificats gratuits avec Let's Encrypt et le protocole ACME (certbot)."
+  en: "X.509 certificates, the chain of trust of authorities (CA), and getting/auto-renewing free certificates with Let's Encrypt and the ACME protocol (certbot)."
+duration: 20
+
+intro:
+  fr: |
+    Un **certificat** TLS, c'est la **carte d'identité** d'un serveur. Il contient son nom de domaine, sa clé
+    publique, et une **signature** d'une **autorité de certification** (*CA*, *Certificate Authority*) en qui votre
+    navigateur a confiance. Quand vous visitez `https://example.com`, le serveur présente ce certificat ; le
+    navigateur vérifie la signature de la CA et confirme ainsi qu'il parle bien au vrai site.
+
+    L'analogie : un passeport. N'importe qui peut imprimer un bout de papier avec son nom, mais un **passeport** est
+    signé par un État que les frontières reconnaissent. De même, n'importe quel serveur peut générer une clé, mais
+    seul un certificat **signé par une CA de confiance** est accepté sans avertissement par les navigateurs. Un
+    certificat **auto-signé** (que l'on signe soi-même) est comme un passeport fait maison : valable dans un labo,
+    refusé en production.
+
+    Historiquement, obtenir un certificat était payant et manuel. **Let's Encrypt** a tout changé : des certificats
+    **gratuits**, délivrés **automatiquement** via le protocole **ACME** (avec `certbot`), et **renouvelés tout
+    seuls**. Dans cette leçon, vous verrez la chaîne de confiance, comment un certificat est validé, et comment
+    automatiser son cycle de vie — car un certificat **expiré** casse un site aussi sûrement qu'une panne.
+  en: |
+    A TLS **certificate** is a server's **ID card**. It contains its domain name, its public key, and a **signature**
+    from a **Certificate Authority** (*CA*) your browser trusts. When you visit `https://example.com`, the server
+    presents this certificate; the browser checks the CA's signature and thereby confirms it is talking to the real
+    site.
+
+    The analogy: a passport. Anyone can print a piece of paper with their name, but a **passport** is signed by a
+    state that borders recognise. Likewise, any server can generate a key, but only a certificate **signed by a
+    trusted CA** is accepted without a warning by browsers. A **self-signed** certificate (signed by yourself) is
+    like a home-made passport: fine in a lab, rejected in production.
+
+    Historically, getting a certificate was paid and manual. **Let's Encrypt** changed everything: **free**
+    certificates, issued **automatically** via the **ACME** protocol (with `certbot`), and **renewed
+    automatically**. In this lesson you will see the chain of trust, how a certificate is validated, and how to
+    automate its lifecycle — because an **expired** certificate breaks a site just as surely as an outage.
+
+sections:
+  - heading:
+      fr: "La chaîne de confiance"
+      en: "The chain of trust"
+    body:
+      fr: |
+        Votre navigateur et votre système ne font pas confiance à chaque site individuellement : ils font confiance à
+        une poignée d'**autorités racines** (*Root CA*) stockées dans un **magasin de confiance**. Un certificat de
+        site est signé par une **autorité intermédiaire**, elle-même signée par une racine. C'est la **chaîne de
+        certificats** : feuille → intermédiaire → racine.
+
+        | Niveau | Rôle |
+        |---|---|
+        | **Racine (Root CA)** | Autorité ultime, préinstallée dans le navigateur/OS |
+        | **Intermédiaire** | Signée par la racine, signe les certificats des sites |
+        | **Feuille (serveur)** | Le certificat de `example.com`, à présenter aux clients |
+
+        Le serveur doit envoyer la **chaîne complète** (feuille **+** intermédiaires), d'où le fichier `fullchain.pem`.
+        Oublier l'intermédiaire est une erreur fréquente : le certificat marche dans certains navigateurs (qui ont
+        l'intermédiaire en cache) mais échoue ailleurs.
+
+        Les types de validation diffèrent : **DV** (*Domain Validation*, on prouve qu'on contrôle le domaine — c'est
+        ce que fait Let's Encrypt), **OV** et **EV** (validation de l'organisation, payant). Pour la très grande
+        majorité des usages, un certificat **DV** gratuit suffit : le chiffrement est identique, seule la vérification
+        de l'identité de l'organisation change.
+      en: |
+        Your browser and system do not trust every site individually: they trust a handful of **root authorities**
+        (*Root CA*) stored in a **trust store**. A site certificate is signed by an **intermediate authority**, itself
+        signed by a root. That is the **certificate chain**: leaf → intermediate → root.
+
+        | Level | Role |
+        |---|---|
+        | **Root CA** | Ultimate authority, preinstalled in the browser/OS |
+        | **Intermediate** | Signed by the root, signs site certificates |
+        | **Leaf (server)** | The `example.com` certificate, presented to clients |
+
+        The server must send the **full chain** (leaf **+** intermediates), hence the `fullchain.pem` file. Forgetting
+        the intermediate is a common mistake: the certificate works in some browsers (which have the intermediate
+        cached) but fails elsewhere.
+
+        Validation types differ: **DV** (*Domain Validation*, you prove you control the domain — what Let's Encrypt
+        does), **OV** and **EV** (organisation validation, paid). For the vast majority of uses, a free **DV**
+        certificate is enough: the encryption is identical, only the verification of the organisation's identity
+        changes.
+  - heading:
+      fr: "ACME, Let's Encrypt et le renouvellement"
+      en: "ACME, Let's Encrypt and renewal"
+    body:
+      fr: |
+        **ACME** (*Automatic Certificate Management Environment*) est le protocole qui automatise la délivrance. Un
+        client ACME comme **certbot** prouve à Let's Encrypt que vous contrôlez le domaine via un **challenge** :
+
+        - **HTTP-01** : certbot place un fichier à `http://votre-domaine/.well-known/acme-challenge/...` que
+          Let's Encrypt va lire. Simple, pour un seul domaine.
+        - **DNS-01** : certbot crée un enregistrement DNS `TXT` temporaire. Nécessaire pour les certificats
+          **wildcard** (`*.example.com`).
+
+        Une fois le contrôle prouvé, Let's Encrypt signe le certificat. Les certificats Let's Encrypt sont valables
+        **90 jours** — court **par design**, pour forcer l'automatisation. On ne renouvelle **jamais** à la main : un
+        **timer systemd** (ou une tâche cron) lance `certbot renew` deux fois par jour ; certbot ne renouvelle que si
+        l'échéance approche (moins de 30 jours), puis recharge le serveur web.
+
+        Le pire incident d'exploitation reste le **certificat expiré** : le site devient inaccessible et les
+        navigateurs affichent une grosse alerte rouge. La parade est double : **automatiser** le renouvellement et
+        **superviser** la date d'expiration (une alerte à J-21).
+      en: |
+        **ACME** (*Automatic Certificate Management Environment*) is the protocol that automates issuance. An ACME
+        client like **certbot** proves to Let's Encrypt that you control the domain via a **challenge**:
+
+        - **HTTP-01**: certbot places a file at `http://your-domain/.well-known/acme-challenge/...` that Let's
+          Encrypt reads. Simple, for a single domain.
+        - **DNS-01**: certbot creates a temporary DNS `TXT` record. Required for **wildcard** certificates
+          (`*.example.com`).
+
+        Once control is proven, Let's Encrypt signs the certificate. Let's Encrypt certificates are valid for **90
+        days** — short **by design**, to force automation. You **never** renew by hand: a **systemd timer** (or a cron
+        job) runs `certbot renew` twice a day; certbot only renews if expiry is near (less than 30 days), then reloads
+        the web server.
+
+        The worst operational incident is still the **expired certificate**: the site becomes unreachable and
+        browsers show a big red warning. The defence is twofold: **automate** renewal and **monitor** the expiry date
+        (an alert at 21 days before).
+
+examples:
+  - title:
+      fr: "Vulnérable : certificat auto-signé en production"
+      en: "Vulnerable: a self-signed certificate in production"
+    file: self_signed.sh
+    lang: bash
+    kind: vulnerable
+    code: |
+      # ANTI-PATTERN: a self-signed certificate for a public production site.
+      # It encrypts, but NO trusted authority vouches for it, so every browser
+      # shows a scary "Your connection is not private" warning.
+      openssl req -x509 -newkey rsa:2048 -nodes \
+        -keyout privkey.pem -out cert.pem -days 365 \
+        -subj "/CN=example.com"
+
+      # Worse: users get trained to click "Advanced -> proceed anyway",
+      # which teaches them to ignore the exact warning that stops MITM attacks.
+    note:
+      fr: "Un certificat auto-signé n'est signé par aucune autorité de confiance : les navigateurs l'affichent comme dangereux. Acceptable pour un test local, jamais pour un site public — il habitue les utilisateurs à ignorer les alertes."
+      en: "A self-signed certificate is signed by no trusted authority: browsers flag it as dangerous. Fine for a local test, never for a public site — it trains users to ignore the warnings."
+
+  - title:
+      fr: "Sécurisé : obtenir un certificat avec certbot"
+      en: "Secure: get a certificate with certbot"
+    file: issue.sh
+    lang: bash
+    kind: secure
+    code: |
+      # Install certbot (Debian/Ubuntu) and request a free Let's Encrypt
+      # certificate. certbot proves domain control via the HTTP-01 challenge,
+      # installs the cert into nginx and sets up automatic renewal.
+      sudo apt-get install -y certbot python3-certbot-nginx
+
+      sudo certbot --nginx \
+        -d example.com -d www.example.com \
+        --agree-tos -m admin@example.com --no-eff-email
+
+      # Check what was installed and when it expires:
+      sudo certbot certificates
+    output: |
+      Congratulations! Your certificate and chain have been saved at:
+      /etc/letsencrypt/live/example.com/fullchain.pem
+      This certificate expires on 2026-XX-XX. Certbot has set up a
+      scheduled task to automatically renew this certificate.
+    note:
+      fr: "`certbot --nginx` obtient le certificat, écrit `fullchain.pem` (feuille + intermédiaires) et configure nginx. Il installe aussi la tâche de renouvellement automatique : rien à renouveler à la main."
+      en: "`certbot --nginx` obtains the certificate, writes `fullchain.pem` (leaf + intermediates) and configures nginx. It also installs the automatic renewal task: nothing to renew by hand."
+
+  - title:
+      fr: "Sécurisé : renouvellement automatique et vérification"
+      en: "Secure: automatic renewal and verification"
+    file: renew.sh
+    lang: bash
+    kind: secure
+    code: |
+      # certbot ships a systemd timer that runs twice a day. It only renews
+      # certificates within 30 days of expiry, then reloads the web server.
+      systemctl list-timers | grep certbot
+
+      # Dry-run to prove renewal works WITHOUT hitting rate limits:
+      sudo certbot renew --dry-run
+
+      # Inspect a live certificate's expiry date (monitor this!):
+      echo | openssl s_client -connect example.com:443 2>/dev/null \
+        | openssl x509 -noout -dates
+    output: |
+      notBefore=... GMT
+      notAfter=... GMT
+    note:
+      fr: "`certbot renew --dry-run` valide le processus sans consommer les quotas. On supervise la date `notAfter` : une alerte à J-21 évite le grand classique du **certificat expiré** qui met un site hors ligne."
+      en: "`certbot renew --dry-run` validates the process without using the quotas. Monitor the `notAfter` date: an alert at 21 days avoids the classic **expired certificate** that takes a site offline."
+
+mistake:
+  fr: |
+    **Laisser un certificat expirer, ou servir une chaîne incomplète.** Un certificat expiré rend le site
+    inaccessible avec une alerte rouge dans tous les navigateurs — c'est l'un des incidents d'exploitation les plus
+    fréquents, et il se produit toujours « le pire jour ». On l'évite en **automatisant** le renouvellement (timer
+    `certbot renew`) **et** en **supervisant** la date d'expiration. L'autre erreur classique est de ne servir que le
+    certificat **feuille** sans les **intermédiaires** (`fullchain.pem`) : le site fonctionne dans les navigateurs
+    qui ont l'intermédiaire en cache mais échoue ailleurs, ce qui donne des bugs « qui n'arrivent que chez certains
+    utilisateurs ». Enfin, un **certificat auto-signé** n'a rien à faire sur un site public.
+  en: |
+    **Letting a certificate expire, or serving an incomplete chain.** An expired certificate makes the site
+    unreachable with a red warning in every browser — one of the most common operational incidents, and it always
+    happens "on the worst day". Avoid it by **automating** renewal (a `certbot renew` timer) **and** **monitoring**
+    the expiry date. The other classic mistake is serving only the **leaf** certificate without the **intermediates**
+    (`fullchain.pem`): the site works in browsers that cached the intermediate but fails elsewhere, producing bugs
+    that "only happen for some users". Finally, a **self-signed certificate** has no place on a public site.
+
+bestPractice:
+  fr: |
+    - **Automatisez** l'obtention et le renouvellement avec un client ACME (certbot) ; ne renouvelez jamais à la main.
+    - **Servez la chaîne complète** (`fullchain.pem` : feuille + intermédiaires), pas seulement le certificat feuille.
+    - **Supervisez l'expiration** et alertez à J-21 ; testez le renouvellement avec `certbot renew --dry-run`.
+    - **Un certificat DV gratuit suffit** pour la plupart des sites ; réservez OV/EV aux besoins spécifiques.
+    - **Protégez la clé privée** (`privkey.pem`) : droits restreints, jamais dans Git, jamais partagée.
+  en: |
+    - **Automate** issuance and renewal with an ACME client (certbot); never renew by hand.
+    - **Serve the full chain** (`fullchain.pem`: leaf + intermediates), not just the leaf certificate.
+    - **Monitor expiry** and alert 21 days before; test renewal with `certbot renew --dry-run`.
+    - **A free DV certificate is enough** for most sites; keep OV/EV for specific needs.
+    - **Protect the private key** (`privkey.pem`): restricted permissions, never in Git, never shared.
+
+exercise:
+  statement:
+    fr: |
+      Vous déployez `example.com` en HTTPS. On vous demande d'obtenir un certificat gratuit et de garantir qu'il ne
+      tombera **jamais** en expiration par oubli.
+
+      1. Quel outil et quel type de certificat choisissez-vous, et pourquoi le renouvellement est-il critique ?
+      2. Donnez les commandes pour obtenir le certificat puis **vérifier** que le renouvellement automatique
+         fonctionne (sans consommer les quotas).
+    en: |
+      You are deploying `example.com` over HTTPS. You are asked to get a free certificate and to guarantee it will
+      **never** expire by neglect.
+
+      1. Which tool and certificate type do you choose, and why is renewal critical?
+      2. Give the commands to obtain the certificate and then **verify** automatic renewal works (without using up
+         the quotas).
+  solution:
+    file: solution.sh
+    lang: bash
+    code: |
+      # 1) Use certbot with a free Let's Encrypt DV certificate: encryption is
+      #    identical to a paid cert. Renewal is critical because Let's Encrypt
+      #    certs last only 90 days; an expired cert takes the whole site offline.
+
+      # Obtain and install the certificate (full chain + nginx config):
+      sudo certbot --nginx -d example.com -d www.example.com \
+        --agree-tos -m admin@example.com --no-eff-email
+
+      # 2) certbot installs a twice-daily renewal timer. Verify it is active
+      #    and that renewal actually works, without hitting the rate limits:
+      systemctl list-timers | grep certbot
+      sudo certbot renew --dry-run
+    note:
+      fr: "Certificat DV gratuit via certbot ; le renouvellement est vital car la durée n'est que de 90 jours. Le timer systemd + `renew --dry-run` prouvent que l'automatisation fonctionne avant que l'échéance n'arrive."
+      en: "Free DV certificate via certbot; renewal is vital because the lifetime is only 90 days. The systemd timer + `renew --dry-run` prove the automation works before the deadline arrives."
+
+quiz:
+  - q:
+      fr: "Que garantit la signature d'une autorité de certification (CA) sur un certificat ?"
+      en: "What does a Certificate Authority (CA) signature on a certificate guarantee?"
+    options:
+      fr:
+        - "Que le site est rapide"
+        - "Qu'une autorité de confiance atteste que la clé publique appartient bien à ce domaine"
+        - "Que le site n'a aucun bug"
+        - "Que le trafic n'est pas chiffré"
+      en:
+        - "That the site is fast"
+        - "That a trusted authority vouches that the public key belongs to this domain"
+        - "That the site has no bugs"
+        - "That the traffic is not encrypted"
+    answer: 1
+    why:
+      fr: "La CA, en qui le navigateur a confiance, signe le certificat pour attester que la clé publique correspond bien au domaine : c'est la base de l'authentification du serveur."
+      en: "The CA, trusted by the browser, signs the certificate to attest that the public key really matches the domain: this is the basis of server authentication."
+  - q:
+      fr: "Pourquoi un certificat auto-signé ne convient-il pas à un site public ?"
+      en: "Why is a self-signed certificate unsuitable for a public site?"
+    options:
+      fr:
+        - "Il n'est signé par aucune autorité de confiance : les navigateurs affichent une alerte"
+        - "Il est trop long à générer"
+        - "Il ne chiffre pas les données"
+        - "Il expire au bout d'une heure"
+      en:
+        - "It is signed by no trusted authority: browsers show a warning"
+        - "It takes too long to generate"
+        - "It does not encrypt data"
+        - "It expires after one hour"
+    answer: 0
+    why:
+      fr: "Un certificat auto-signé chiffre mais n'est validé par aucune CA de confiance ; les navigateurs le signalent comme dangereux et habituent les utilisateurs à ignorer l'alerte."
+      en: "A self-signed certificate encrypts but is validated by no trusted CA; browsers flag it as dangerous and train users to ignore the warning."
+  - q:
+      fr: "À quoi sert le protocole ACME (ex. certbot) ?"
+      en: "What is the ACME protocol (e.g. certbot) for?"
+    options:
+      fr:
+        - "À compresser les images"
+        - "À hacher les mots de passe"
+        - "À automatiser la délivrance et le renouvellement des certificats après preuve de contrôle du domaine"
+        - "À bloquer les attaques DDoS"
+      en:
+        - "To compress images"
+        - "To hash passwords"
+        - "To automate certificate issuance and renewal after proving domain control"
+        - "To block DDoS attacks"
+    answer: 2
+    why:
+      fr: "ACME automatise l'obtention : le client prouve le contrôle du domaine (challenge HTTP-01 ou DNS-01), puis l'autorité signe et le renouvellement est planifié."
+      en: "ACME automates issuance: the client proves domain control (HTTP-01 or DNS-01 challenge), then the authority signs and renewal is scheduled."
+  - q:
+      fr: "Pourquoi servir `fullchain.pem` plutôt que le seul certificat feuille ?"
+      en: "Why serve `fullchain.pem` rather than just the leaf certificate?"
+    options:
+      fr:
+        - "Pour gagner de l'espace disque"
+        - "Pour inclure les certificats intermédiaires, sinon la validation échoue dans certains clients"
+        - "Parce que c'est obligatoire pour le DNS"
+        - "Pour accélérer le site"
+      en:
+        - "To save disk space"
+        - "To include the intermediate certificates, otherwise validation fails in some clients"
+        - "Because it is required for DNS"
+        - "To speed up the site"
+    answer: 1
+    why:
+      fr: "Le serveur doit envoyer la feuille ET les intermédiaires ; sinon des clients sans l'intermédiaire en cache ne peuvent pas reconstruire la chaîne et rejettent le certificat."
+      en: "The server must send the leaf AND the intermediates; otherwise clients without the intermediate cached cannot rebuild the chain and reject the certificate."
+  - q:
+      fr: "Quelle est la bonne gestion de la durée de 90 jours d'un certificat Let's Encrypt ?"
+      en: "What is the right handling of a Let's Encrypt certificate's 90-day lifetime?"
+    options:
+      fr:
+        - "Le renouveler à la main chaque trimestre"
+        - "Ignorer l'expiration"
+        - "Repasser en HTTP à l'expiration"
+        - "Automatiser le renouvellement (timer certbot) et superviser la date d'expiration"
+      en:
+        - "Renew it by hand every quarter"
+        - "Ignore expiry"
+        - "Fall back to HTTP at expiry"
+        - "Automate renewal (certbot timer) and monitor the expiry date"
+    answer: 3
+    why:
+      fr: "La durée courte impose l'automatisation : un timer `certbot renew` renouvelle avant l'échéance, et la supervision de la date évite le certificat expiré qui met le site hors ligne."
+      en: "The short lifetime mandates automation: a `certbot renew` timer renews before the deadline, and monitoring the date avoids the expired certificate that takes the site offline."

@@ -94,6 +94,18 @@ function bestSentences(queryTokens: string[], doc: AssistantDoc, max = 3): strin
   return sentences.filter((s) => chosen.has(s)).join(" ");
 }
 
+/** The top-scoring documents for a query (used as grounding context for the online AI). */
+export function rankDocs(query: string, docs: AssistantDoc[], topK = 3): AssistantDoc[] {
+  const queryTokens = tokenize(query);
+  if (queryTokens.length === 0) return [];
+  return docs
+    .map((doc) => ({ doc, score: scoreDoc(queryTokens, doc) }))
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK)
+    .map((r) => r.doc);
+}
+
 export function ask(query: string, docs: AssistantDoc[], topK = 3): AssistantAnswer {
   const queryTokens = tokenize(query);
   if (queryTokens.length === 0 || docs.length === 0) {

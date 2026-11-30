@@ -1,0 +1,382 @@
+description:
+  fr: "Le cycle de vie des clés (génération, stockage, rotation, révocation), le chiffrement d'enveloppe avec un KMS (AWS KMS, Vault), et l'authentification mutuelle mTLS entre services."
+  en: "The key lifecycle (generation, storage, rotation, revocation), envelope encryption with a KMS (AWS KMS, Vault), and mutual mTLS authentication between services."
+duration: 25
+
+intro:
+  fr: |
+    Le chiffrement le plus solide ne vaut rien si la **clé** traîne dans le code ou un fichier `.env` en clair.
+    « Chiffrer » déplace simplement le problème : au lieu de protéger les données, il faut maintenant protéger la
+    **clé**. La **gestion des clés** (*key management*) est l'ensemble des pratiques qui entourent ce secret :
+    comment on le **génère**, où on le **stocke**, quand on le **change** (rotation) et comment on le **révoque**.
+
+    L'analogie : une clé de chiffrement est comme la clé d'un coffre-fort. Peu importe l'épaisseur de la porte si la
+    clé est scotchée dessous. Un **KMS** (*Key Management Service*, comme AWS KMS ou HashiCorp Vault) est le
+    trousseau blindé : il garde la **clé maîtresse** à l'intérieur, ne la laisse **jamais** sortir, et se contente de
+    chiffrer/déchiffrer pour vous à la demande, en journalisant chaque accès.
+
+    Dans cette leçon, vous verrez le **chiffrement d'enveloppe** (la technique standard avec un KMS), pourquoi et
+    comment **faire tourner** les clés, et le **mTLS** (*mutual TLS*) qui applique les certificats non plus seulement
+    au serveur, mais aussi au **client** : deux services se prouvent mutuellement leur identité avant d'échanger quoi
+    que ce soit.
+  en: |
+    The strongest encryption is worthless if the **key** sits in the code or a plaintext `.env` file. "Encrypting"
+    simply moves the problem: instead of protecting the data, you now have to protect the **key**. **Key management**
+    is the set of practices around that secret: how you **generate** it, where you **store** it, when you **change**
+    it (rotation) and how you **revoke** it.
+
+    The analogy: an encryption key is like a safe's key. The thickness of the door doesn't matter if the key is taped
+    underneath. A **KMS** (*Key Management Service*, like AWS KMS or HashiCorp Vault) is the armoured keyring: it
+    keeps the **master key** inside, **never** lets it out, and simply encrypts/decrypts for you on demand, logging
+    every access.
+
+    In this lesson you will see **envelope encryption** (the standard technique with a KMS), why and how to
+    **rotate** keys, and **mTLS** (*mutual TLS*) which applies certificates not only to the server but also to the
+    **client**: two services prove their identity to each other before exchanging anything.
+
+sections:
+  - heading:
+      fr: "Cycle de vie des clés et chiffrement d'enveloppe"
+      en: "Key lifecycle and envelope encryption"
+    body:
+      fr: |
+        Une clé a un **cycle de vie** qu'il faut gérer explicitement :
+
+        | Étape | Bonne pratique |
+        |---|---|
+        | **Génération** | Source aléatoire sûre (le KMS ou `os.urandom`), jamais un mot de passe « deviné » |
+        | **Stockage** | Dans un KMS/coffre, jamais dans le code, Git, ou un `.env` en clair |
+        | **Usage** | Accès au moindre privilège, chaque appel journalisé |
+        | **Rotation** | Changement périodique, sans avoir à tout re-déchiffrer |
+        | **Révocation** | Désactivation immédiate d'une clé compromise |
+
+        Le **chiffrement d'enveloppe** (*envelope encryption*) résout un problème concret : on ne veut pas envoyer des
+        gigaoctets de données au KMS, ni sortir la clé maîtresse. La technique :
+
+        1. On demande au KMS une **clé de données** (*DEK*, *Data Encryption Key*) à usage unique.
+        2. Le KMS renvoie cette DEK en **clair** (pour chiffrer localement, vite) **et** chiffrée par la **clé
+           maîtresse** (*KEK*) qui, elle, ne quitte jamais le KMS.
+        3. On chiffre les données avec la DEK en clair, puis on **jette** la DEK en clair et on **stocke la DEK
+           chiffrée** à côté du chiffré.
+        4. Pour déchiffrer, on renvoie la DEK chiffrée au KMS, qui la déchiffre avec la clé maîtresse.
+
+        Avantage : la clé maîtresse reste dans le KMS, la **rotation** se fait en re-chiffrant seulement les petites
+        DEK (pas les données), et chaque accès est **tracé**.
+      en: |
+        A key has a **lifecycle** you must manage explicitly:
+
+        | Stage | Best practice |
+        |---|---|
+        | **Generation** | A secure random source (the KMS or `os.urandom`), never a "guessed" password |
+        | **Storage** | In a KMS/vault, never in code, Git, or a plaintext `.env` |
+        | **Use** | Least-privilege access, every call logged |
+        | **Rotation** | Periodic change, without having to re-decrypt everything |
+        | **Revocation** | Immediate disabling of a compromised key |
+
+        **Envelope encryption** solves a concrete problem: you don't want to send gigabytes of data to the KMS, nor
+        take the master key out. The technique:
+
+        1. You ask the KMS for a single-use **data key** (*DEK*, *Data Encryption Key*).
+        2. The KMS returns that DEK in **clear** (to encrypt locally, fast) **and** encrypted by the **master key**
+           (*KEK*) which never leaves the KMS.
+        3. You encrypt the data with the clear DEK, then **throw away** the clear DEK and **store the encrypted DEK**
+           next to the ciphertext.
+        4. To decrypt, you send the encrypted DEK back to the KMS, which decrypts it with the master key.
+
+        Benefit: the master key stays in the KMS, **rotation** re-encrypts only the small DEKs (not the data), and
+        every access is **logged**.
+  - heading:
+      fr: "mTLS : l'authentification mutuelle entre services"
+      en: "mTLS: mutual authentication between services"
+    body:
+      fr: |
+        En TLS classique, seul le **serveur** présente un certificat : le client vérifie le serveur, mais le serveur
+        ne sait pas **qui** est le client (il s'appuie ensuite sur un mot de passe ou un token). Le **mTLS** (*mutual
+        TLS*) ajoute la réciproque : le **client présente aussi un certificat**, et le serveur le vérifie. Les deux
+        parties s'authentifient **mutuellement** avant d'échanger la moindre donnée.
+
+        C'est la base du **zero trust** entre microservices : chaque service a sa propre **identité** (un certificat
+        client), et un service n'accepte que les appels de pairs porteurs d'un certificat signé par la CA interne. Un
+        attaquant qui atteint le réseau mais ne possède pas de certificat valide est **rejeté dès la poignée de
+        main** — bien avant toute logique applicative.
+
+        | | TLS simple | mTLS |
+        |---|---|---|
+        | Serveur authentifié | ✅ | ✅ |
+        | Client authentifié | ❌ (mot de passe/token ensuite) | ✅ (certificat client) |
+        | Usage typique | Web public | Services internes, zero trust |
+
+        En pratique, on automatise l'émission et la **rotation** de ces certificats de service (ex. SPIFFE/SPIRE, ou
+        un *service mesh* comme Istio/Linkerd) : des certificats à très courte durée de vie, renouvelés en continu,
+        pour qu'un certificat volé ne reste pas valable longtemps.
+      en: |
+        In classic TLS, only the **server** presents a certificate: the client verifies the server, but the server
+        doesn't know **who** the client is (it then relies on a password or token). **mTLS** (*mutual TLS*) adds the
+        reverse: the **client also presents a certificate**, and the server verifies it. Both sides authenticate each
+        other **mutually** before exchanging any data.
+
+        This is the basis of **zero trust** between microservices: each service has its own **identity** (a client
+        certificate), and a service only accepts calls from peers bearing a certificate signed by the internal CA. An
+        attacker who reaches the network but has no valid certificate is **rejected at the handshake** — well before
+        any application logic.
+
+        | | Plain TLS | mTLS |
+        |---|---|---|
+        | Server authenticated | ✅ | ✅ |
+        | Client authenticated | ❌ (password/token later) | ✅ (client certificate) |
+        | Typical use | Public web | Internal services, zero trust |
+
+        In practice, you automate the issuance and **rotation** of these service certificates (e.g. SPIFFE/SPIRE, or a
+        *service mesh* like Istio/Linkerd): very short-lived certificates, renewed continuously, so a stolen
+        certificate does not stay valid for long.
+
+examples:
+  - title:
+      fr: "Vulnérable : clé maîtresse en dur dans le code"
+      en: "Vulnerable: a master key hard-coded in the code"
+    file: keys_vulnerable.py
+    lang: python
+    kind: vulnerable
+    code: |
+      # ANTI-PATTERN: the master key lives in the source and is reused forever.
+      # It leaks into Git history permanently, is shared by every environment,
+      # and can never be rotated without a code change and redeploy.
+      MASTER_KEY = b"0123456789abcdef0123456789abcdef"
+
+      def encrypt(data: bytes) -> bytes:
+          # ... uses MASTER_KEY directly ...
+          return data  # (illustration)
+
+      # There is no rotation, no access log, no revocation: if this key leaks,
+      # every piece of data ever encrypted with it is exposed at once.
+    note:
+      fr: "La clé est **codée en dur** : elle entre dans l'historique Git pour toujours, est identique sur tous les environnements, et ne peut être ni tournée ni révoquée. Une seule fuite expose **toutes** les données."
+      en: "The key is **hard-coded**: it enters Git history forever, is identical across environments, and can be neither rotated nor revoked. A single leak exposes **all** the data at once."
+
+  - title:
+      fr: "Sécurisé : chiffrement d'enveloppe avec AWS KMS"
+      en: "Secure: envelope encryption with AWS KMS"
+    file: kms_envelope.py
+    lang: python
+    kind: secure
+    code: |
+      import boto3
+      from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+      import os
+
+      kms = boto3.client("kms")
+      KEY_ID = "alias/app-master-key"   # the master key (KEK) stays in KMS
+
+
+      def encrypt(plaintext: bytes) -> dict:
+          # Ask KMS for a one-time data key: clear copy + KMS-encrypted copy.
+          dek = kms.generate_data_key(KeyId=KEY_ID, KeySpec="AES_256")
+          nonce = os.urandom(12)
+          ciphertext = AESGCM(dek["Plaintext"]).encrypt(nonce, plaintext, None)
+          # Throw away the clear DEK; store only the encrypted DEK + nonce.
+          del dek["Plaintext"]
+          return {"ciphertext": ciphertext, "nonce": nonce,
+                  "encrypted_dek": dek["CiphertextBlob"]}
+
+
+      def decrypt(blob: dict) -> bytes:
+          # KMS decrypts the DEK with the master key (which never leaves KMS).
+          dek = kms.decrypt(CiphertextBlob=blob["encrypted_dek"])["Plaintext"]
+          return AESGCM(dek).decrypt(blob["nonce"], blob["ciphertext"], None)
+    note:
+      fr: "La clé maîtresse ne sort **jamais** de KMS. On chiffre localement avec une DEK jetable, on ne stocke que la DEK **chiffrée**, et chaque appel KMS est journalisé. La rotation ne touche que les DEK, pas les données."
+      en: "The master key **never** leaves KMS. You encrypt locally with a throwaway DEK, store only the **encrypted** DEK, and every KMS call is logged. Rotation only touches the DEKs, not the data."
+
+  - title:
+      fr: "Sécurisé : mTLS sur un serveur nginx"
+      en: "Secure: mTLS on an nginx server"
+    file: mtls.conf
+    lang: nginx
+    kind: secure
+    code: |
+      server {
+          listen 443 ssl;
+          server_name internal-api.example.com;
+
+          # Server identity (as usual):
+          ssl_certificate     /etc/pki/server/fullchain.pem;
+          ssl_certificate_key /etc/pki/server/privkey.pem;
+          ssl_protocols TLSv1.2 TLSv1.3;
+
+          # mTLS: require a CLIENT certificate signed by our internal CA.
+          ssl_client_certificate /etc/pki/internal-ca.pem;
+          ssl_verify_client on;        # reject anyone without a valid client cert
+
+          location / {
+              # The caller is already proven at the TLS layer.
+              proxy_pass http://127.0.0.1:8080;
+          }
+      }
+    note:
+      fr: "`ssl_verify_client on` impose un **certificat client** signé par la CA interne : un appelant sans certificat valide est rejeté dès la poignée de main, avant toute logique applicative. C'est la base du zero trust entre services."
+      en: "`ssl_verify_client on` requires a **client certificate** signed by the internal CA: a caller without a valid certificate is rejected at the handshake, before any application logic. This is the basis of zero trust between services."
+
+mistake:
+  fr: |
+    **Stocker la clé là où elle finit par fuir** : codée en dur dans le source, dans un `.env` commité, dans une
+    image Docker ou une variable d'environnement partagée en clair. Une clé dans Git reste dans l'historique pour
+    toujours, et une seule fuite expose **toutes** les données chiffrées avec elle. L'autre faute est l'**absence de
+    rotation et de révocation** : si une clé ne change jamais, un attaquant qui la copie aujourd'hui garde l'accès
+    des années. On corrige en gardant la clé maîtresse dans un **KMS/coffre** (elle n'en sort jamais), en utilisant
+    le **chiffrement d'enveloppe** pour pouvoir tourner les clés sans tout re-déchiffrer, et en **journalisant**
+    chaque accès pour détecter un usage anormal.
+  en: |
+    **Storing the key where it ends up leaking**: hard-coded in the source, in a committed `.env`, in a Docker image,
+    or in a plaintext shared environment variable. A key in Git stays in history forever, and a single leak exposes
+    **all** the data encrypted with it. The other fault is the **lack of rotation and revocation**: if a key never
+    changes, an attacker who copies it today keeps access for years. Fix it by keeping the master key in a
+    **KMS/vault** (it never leaves), using **envelope encryption** to rotate keys without re-decrypting everything,
+    and **logging** every access to detect abnormal use.
+
+bestPractice:
+  fr: |
+    - **Gardez la clé maîtresse dans un KMS/coffre** (AWS KMS, Vault) ; elle ne doit jamais apparaître dans le code ni dans Git.
+    - **Utilisez le chiffrement d'enveloppe** : une DEK jetable par donnée, la KEK reste dans le KMS.
+    - **Faites tourner les clés** périodiquement et **révoquez** immédiatement une clé suspectée compromise.
+    - **Appliquez le moindre privilège** et **journalisez chaque accès** à une clé (audit, détection d'anomalie).
+    - **Employez le mTLS** entre services internes pour une authentification mutuelle forte (zero trust).
+  en: |
+    - **Keep the master key in a KMS/vault** (AWS KMS, Vault); it must never appear in code or Git.
+    - **Use envelope encryption**: a throwaway DEK per piece of data, the KEK stays in the KMS.
+    - **Rotate keys** periodically and **revoke** a suspected-compromised key immediately.
+    - **Apply least privilege** and **log every access** to a key (audit, anomaly detection).
+    - **Use mTLS** between internal services for strong mutual authentication (zero trust).
+
+exercise:
+  statement:
+    fr: |
+      Une application chiffre des données clients avec une clé AES **codée en dur** dans le code. L'équipe sécurité
+      exige trois choses : la clé ne doit jamais être en clair dans le dépôt, elle doit pouvoir **tourner** sans
+      re-chiffrer des téraoctets, et chaque usage doit être **tracé**.
+
+      1. Quelle technique répond à ces trois exigences, et où vit la clé maîtresse ?
+      2. Décrivez en quelques étapes comment chiffrer puis déchiffrer une donnée avec cette technique.
+    en: |
+      An application encrypts customer data with an AES key **hard-coded** in the code. The security team requires
+      three things: the key must never be in clear in the repo, it must be able to **rotate** without re-encrypting
+      terabytes, and every use must be **logged**.
+
+      1. Which technique meets these three requirements, and where does the master key live?
+      2. Describe in a few steps how to encrypt then decrypt data with this technique.
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      1) Envelope encryption with a KMS (AWS KMS, HashiCorp Vault).
+         The MASTER key (KEK) lives inside the KMS and never leaves it; every
+         KMS call is logged, which satisfies "traced". Rotation re-encrypts only
+         the small data keys, never the terabytes of data.
+
+      Encrypt:
+        a. Ask the KMS for a data key (DEK): it returns a clear copy + a copy
+           encrypted by the master key.
+        b. Encrypt the data locally with the clear DEK (AES-256-GCM, random nonce).
+        c. Discard the clear DEK; store the ENCRYPTED DEK next to the ciphertext.
+
+      Decrypt:
+        d. Send the encrypted DEK back to the KMS; it returns the clear DEK
+           (decrypted with the master key).
+        e. Decrypt the data locally with that DEK.
+
+      The hard-coded key is removed entirely: nothing secret stays in the code
+      or in Git, the key can rotate, and every access is auditable.
+    note:
+      fr: "Le chiffrement d'enveloppe coche les trois cases : clé maîtresse dans le KMS (jamais en clair), rotation sans re-déchiffrer les données (on ne re-chiffre que les DEK), et journalisation de chaque appel KMS."
+      en: "Envelope encryption ticks all three boxes: master key in the KMS (never in clear), rotation without re-decrypting data (only the DEKs are re-encrypted), and logging of every KMS call."
+
+quiz:
+  - q:
+      fr: "Quel est le vrai problème une fois les données chiffrées ?"
+      en: "What is the real problem once data is encrypted?"
+    options:
+      fr:
+        - "Protéger et gérer la clé (génération, stockage, rotation, révocation)"
+        - "Choisir une police de caractères"
+        - "Compresser les données"
+        - "Changer d'algorithme chaque jour"
+      en:
+        - "Protecting and managing the key (generation, storage, rotation, revocation)"
+        - "Choosing a font"
+        - "Compressing the data"
+        - "Changing the algorithm every day"
+    answer: 0
+    why:
+      fr: "Chiffrer déplace le problème vers la clé : toute la sécurité repose désormais sur la manière dont on génère, stocke, tourne et révoque cette clé."
+      en: "Encrypting moves the problem to the key: all security now rests on how you generate, store, rotate and revoke that key."
+  - q:
+      fr: "Dans le chiffrement d'enveloppe, où se trouve la clé maîtresse (KEK) ?"
+      en: "In envelope encryption, where is the master key (KEK)?"
+    options:
+      fr:
+        - "Dans le code source"
+        - "À l'intérieur du KMS, elle n'en sort jamais"
+        - "Dans un fichier .env"
+        - "Dans l'URL de la requête"
+      en:
+        - "In the source code"
+        - "Inside the KMS, it never leaves it"
+        - "In a .env file"
+        - "In the request URL"
+    answer: 1
+    why:
+      fr: "La clé maîtresse reste dans le KMS ; seules les clés de données (DEK) chiffrées circulent, et c'est le KMS qui les déchiffre à la demande."
+      en: "The master key stays in the KMS; only the encrypted data keys (DEK) travel, and the KMS decrypts them on demand."
+  - q:
+      fr: "Pourquoi le chiffrement d'enveloppe facilite-t-il la rotation des clés ?"
+      en: "Why does envelope encryption make key rotation easier?"
+    options:
+      fr:
+        - "Il supprime le besoin de clé"
+        - "Il n'y a qu'à re-chiffrer les petites DEK, pas tous les téraoctets de données"
+        - "Il désactive le chiffrement temporairement"
+        - "Il stocke la clé dans l'image Docker"
+      en:
+        - "It removes the need for a key"
+        - "You only re-encrypt the small DEKs, not all the terabytes of data"
+        - "It temporarily disables encryption"
+        - "It stores the key in the Docker image"
+    answer: 1
+    why:
+      fr: "Les données restent chiffrées par leur DEK ; faire tourner la KEK ne demande que de re-chiffrer les DEK, qui sont minuscules, pas les données elles-mêmes."
+      en: "The data stays encrypted by its DEK; rotating the KEK only requires re-encrypting the DEKs, which are tiny, not the data itself."
+  - q:
+      fr: "Qu'ajoute le mTLS par rapport au TLS classique ?"
+      en: "What does mTLS add compared to classic TLS?"
+    options:
+      fr:
+        - "Rien, c'est identique"
+        - "Il supprime le certificat serveur"
+        - "Le client présente aussi un certificat : les deux parties s'authentifient mutuellement"
+        - "Il désactive le chiffrement"
+      en:
+        - "Nothing, it is identical"
+        - "It removes the server certificate"
+        - "The client also presents a certificate: both sides authenticate each other"
+        - "It disables encryption"
+    answer: 2
+    why:
+      fr: "En mTLS, le client présente aussi un certificat vérifié par le serveur : l'authentification est mutuelle, base du zero trust entre services internes."
+      en: "In mTLS, the client also presents a certificate verified by the server: authentication is mutual, the basis of zero trust between internal services."
+  - q:
+      fr: "Où ne doit JAMAIS se trouver une clé de chiffrement ?"
+      en: "Where must an encryption key NEVER be?"
+    options:
+      fr:
+        - "Dans un KMS"
+        - "Dans un coffre comme Vault"
+        - "Protégée par le moindre privilège"
+        - "Codée en dur dans le code ou commitée dans Git"
+      en:
+        - "In a KMS"
+        - "In a vault like Vault"
+        - "Protected by least privilege"
+        - "Hard-coded in the code or committed to Git"
+    answer: 3
+    why:
+      fr: "Une clé dans le code ou dans Git reste dans l'historique pour toujours et est partagée partout ; elle doit vivre dans un KMS/coffre, jamais dans le code versionné."
+      en: "A key in the code or in Git stays in history forever and is shared everywhere; it must live in a KMS/vault, never in versioned code."

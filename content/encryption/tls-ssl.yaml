@@ -1,0 +1,353 @@
+description:
+  fr: "Comprendre TLS (anciennement SSL) : la poignée de main, le mélange chiffrement asymétrique/symétrique, les suites cryptographiques, TLS 1.2 vs 1.3 et la Perfect Forward Secrecy."
+  en: "Understand TLS (formerly SSL): the handshake, the asymmetric/symmetric mix, cipher suites, TLS 1.2 vs 1.3 and Perfect Forward Secrecy."
+duration: 25
+
+intro:
+  fr: |
+    **TLS** (*Transport Layer Security*), l'évolution de **SSL** (*Secure Sockets Layer*), est le protocole qui met
+    le **« s » dans HTTPS**. C'est lui qui chiffre la quasi-totalité du trafic web, des e-mails et des API. Sans lui,
+    tout ce que vous tapez (mots de passe, numéros de carte) voyagerait en clair, lisible par n'importe quel
+    équipement sur le chemin.
+
+    L'analogie : quand vous entrez dans une banque, vous vérifiez d'abord que c'est **bien** votre banque (la façade,
+    le logo), puis vous parlez dans un guichet fermé où personne d'autre n'entend. TLS fait les deux : il
+    **authentifie** le serveur grâce à son **certificat** (c'est bien `banque.com`, pas un imposteur), puis il ouvre
+    un **canal chiffré** où le trafic est illisible pour un espion.
+
+    Dans cette leçon, vous verrez comment TLS combine **chiffrement asymétrique** (pour se mettre d'accord sur une
+    clé) et **chiffrement symétrique** (rapide, pour les données), ce qu'est une **suite cryptographique**, pourquoi
+    **TLS 1.3** est plus sûr et plus rapide que ses prédécesseurs, et comment une mauvaise configuration (vieilles
+    versions, `verify=False`) ruine tout.
+  en: |
+    **TLS** (*Transport Layer Security*), the successor of **SSL** (*Secure Sockets Layer*), is the protocol that
+    puts the **"s" in HTTPS**. It encrypts almost all web traffic, e-mail and APIs. Without it, everything you type
+    (passwords, card numbers) would travel in clear text, readable by any device on the path.
+
+    The analogy: when you walk into a bank, you first check it really **is** your bank (the storefront, the logo),
+    then you talk at a closed counter where no one else can hear. TLS does both: it **authenticates** the server with
+    its **certificate** (this really is `bank.com`, not an impostor), then opens an **encrypted channel** where the
+    traffic is unreadable to an eavesdropper.
+
+    In this lesson you will see how TLS combines **asymmetric encryption** (to agree on a key) and **symmetric
+    encryption** (fast, for the data), what a **cipher suite** is, why **TLS 1.3** is safer and faster than its
+    predecessors, and how a bad configuration (old versions, `verify=False`) ruins everything.
+
+sections:
+  - heading:
+      fr: "La poignée de main TLS"
+      en: "The TLS handshake"
+    body:
+      fr: |
+        Le chiffrement asymétrique (RSA, courbes elliptiques) est sûr mais **lent** ; le chiffrement symétrique (AES)
+        est **rapide** mais suppose que les deux parties partagent déjà une clé. TLS utilise le meilleur des deux : la
+        **poignée de main** (*handshake*) sert à se mettre d'accord sur une clé symétrique de session en utilisant
+        l'asymétrique, puis tout le trafic utilise cette clé rapide.
+
+        En résumé, lors d'une connexion HTTPS :
+
+        1. Le client annonce les versions TLS et suites qu'il supporte (*ClientHello*).
+        2. Le serveur envoie son **certificat** (sa clé publique signée par une autorité) et choisit une suite.
+        3. Les deux parties exécutent un **échange de clés** (ECDHE) pour dériver une clé de session **secrète** que
+           personne d'autre ne connaît — même en espionnant tout l'échange.
+        4. Le reste de la communication est chiffré avec cette clé symétrique (AES-GCM).
+
+        Grâce à **ECDHE** (*Ephemeral Diffie-Hellman*), la clé de session est **éphémère** : elle change à chaque
+        connexion et n'est jamais transmise. C'est la **Perfect Forward Secrecy** — si la clé privée du serveur est
+        volée demain, elle ne permet pas de déchiffrer le trafic enregistré hier.
+      en: |
+        Asymmetric encryption (RSA, elliptic curves) is secure but **slow**; symmetric encryption (AES) is **fast**
+        but assumes both parties already share a key. TLS uses the best of both: the **handshake** agrees on a session
+        symmetric key using asymmetric crypto, then all traffic uses that fast key.
+
+        In short, during an HTTPS connection:
+
+        1. The client announces the TLS versions and cipher suites it supports (*ClientHello*).
+        2. The server sends its **certificate** (its public key signed by an authority) and picks a suite.
+        3. Both sides run a **key exchange** (ECDHE) to derive a **secret** session key that no one else knows — even
+           while eavesdropping on the whole exchange.
+        4. The rest of the communication is encrypted with that symmetric key (AES-GCM).
+
+        Thanks to **ECDHE** (*Ephemeral Diffie-Hellman*), the session key is **ephemeral**: it changes on every
+        connection and is never transmitted. That is **Perfect Forward Secrecy** — if the server's private key is
+        stolen tomorrow, it cannot decrypt traffic recorded yesterday.
+  - heading:
+      fr: "Versions, suites et ce qu'il faut désactiver"
+      en: "Versions, suites and what to disable"
+    body:
+      fr: |
+        Toutes les versions du protocole ne se valent pas. Les anciennes contiennent des failles connues et doivent
+        être **désactivées** :
+
+        | Version | État | Remarque |
+        |---|---|---|
+        | SSLv2 / SSLv3 | ❌ Mort | POODLE ; à bannir totalement |
+        | TLS 1.0 / 1.1 | ❌ Obsolète | Dépréciées depuis 2021, plus de PFS fiable |
+        | **TLS 1.2** | ✅ Correct | Avec des suites ECDHE + AES-GCM uniquement |
+        | **TLS 1.3** | ✅ Recommandé | Handshake plus court, suites faibles supprimées, PFS obligatoire |
+
+        Une **suite cryptographique** (*cipher suite*) décrit la combinaison utilisée, par exemple
+        `ECDHE-RSA-AES256-GCM-SHA384` : échange de clés **ECDHE**, authentification **RSA**, chiffrement
+        **AES-256-GCM**, hachage **SHA-384**. **TLS 1.3** simplifie tout : il ne garde que des suites AEAD modernes et
+        impose la forward secrecy, ce qui élimine la plupart des mauvais choix.
+
+        Côté client, l'erreur la plus grave est de **désactiver la vérification du certificat** (`verify=False`,
+        `-k`). Cela ouvre la porte à une attaque *man-in-the-middle* : un attaquant présente son propre certificat et
+        lit tout, alors que le cadenas « semble » fermé.
+      en: |
+        Not all protocol versions are equal. The old ones contain known flaws and must be **disabled**:
+
+        | Version | Status | Note |
+        |---|---|---|
+        | SSLv2 / SSLv3 | ❌ Dead | POODLE; ban entirely |
+        | TLS 1.0 / 1.1 | ❌ Obsolete | Deprecated since 2021, no reliable PFS |
+        | **TLS 1.2** | ✅ OK | With ECDHE + AES-GCM suites only |
+        | **TLS 1.3** | ✅ Recommended | Shorter handshake, weak suites removed, PFS mandatory |
+
+        A **cipher suite** describes the combination used, e.g. `ECDHE-RSA-AES256-GCM-SHA384`: key exchange
+        **ECDHE**, authentication **RSA**, encryption **AES-256-GCM**, hash **SHA-384**. **TLS 1.3** simplifies
+        everything: it keeps only modern AEAD suites and enforces forward secrecy, removing most bad choices.
+
+        On the client side, the worst mistake is to **disable certificate verification** (`verify=False`, `-k`). That
+        opens the door to a *man-in-the-middle* attack: an attacker presents their own certificate and reads
+        everything, while the padlock "looks" closed.
+
+examples:
+  - title:
+      fr: "Vulnérable : client qui ignore le certificat"
+      en: "Vulnerable: a client that ignores the certificate"
+    file: client_insecure.py
+    lang: python
+    kind: vulnerable
+    code: |
+      import requests
+      import urllib3
+
+      # ANTI-PATTERN: verify=False disables certificate validation.
+      urllib3.disable_warnings()  # hiding the warning makes it worse
+
+      # TLS still "encrypts", but there is no proof the server is the real one:
+      # a man-in-the-middle can present ANY certificate and read everything.
+      resp = requests.get("https://api.example.com/account", verify=False)
+      print(resp.status_code)
+    note:
+      fr: "`verify=False` conserve le chiffrement mais supprime l'**authentification** : plus rien ne prouve que le serveur est le bon. Un attaquant en coupure présente son propre certificat et déchiffre tout le trafic. Le cadenas est une illusion."
+      en: "`verify=False` keeps the encryption but removes **authentication**: nothing proves the server is the right one. A man-in-the-middle presents their own certificate and decrypts all traffic. The padlock is an illusion."
+
+  - title:
+      fr: "Sécurisé : client qui valide le certificat"
+      en: "Secure: a client that validates the certificate"
+    file: client_secure.py
+    lang: python
+    kind: secure
+    code: |
+      import requests
+
+      # Certificate validation is ON by default — never turn it off.
+      # The request fails loudly if the certificate is invalid, expired,
+      # self-signed or served by an impostor, which is exactly what we want.
+      resp = requests.get(
+          "https://api.example.com/account",
+          timeout=10,
+      )
+      resp.raise_for_status()
+      print("Verified TLS connection:", resp.status_code)
+    note:
+      fr: "Par défaut, `requests` vérifie la chaîne de certificats contre les autorités de confiance du système. On ne touche pas à ce comportement : si le certificat est invalide, la requête échoue, ce qui est la bonne réaction."
+      en: "By default, `requests` verifies the certificate chain against the system's trusted authorities. We leave that alone: if the certificate is invalid, the request fails, which is the right reaction."
+
+  - title:
+      fr: "Sécurisé : configuration TLS d'un serveur nginx"
+      en: "Secure: a server's nginx TLS configuration"
+    file: tls.conf
+    lang: nginx
+    kind: secure
+    code: |
+      server {
+          listen 443 ssl;
+          server_name example.com;
+
+          ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
+          ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+
+          # Only modern protocols. TLS 1.0/1.1 and SSLv3 are left out on purpose.
+          ssl_protocols TLSv1.2 TLSv1.3;
+
+          # Strong, forward-secret suites only (TLS 1.3 picks its own).
+          ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+          ssl_prefer_server_ciphers on;
+
+          # Tell browsers to always use HTTPS for the next 2 years.
+          add_header Strict-Transport-Security "max-age=63072000" always;
+      }
+    note:
+      fr: "On n'active que **TLS 1.2 et 1.3** et des suites **ECDHE + AES-GCM** (forward secrecy). L'en-tête **HSTS** force le navigateur à n'utiliser que HTTPS. Tester ensuite avec un outil comme SSL Labs ou `testssl.sh`."
+      en: "Only **TLS 1.2 and 1.3** and **ECDHE + AES-GCM** suites (forward secrecy) are enabled. The **HSTS** header forces the browser to use HTTPS only. Then test with a tool like SSL Labs or `testssl.sh`."
+
+mistake:
+  fr: |
+    **Désactiver la vérification du certificat** pour « faire marcher » une requête (`verify=False`, `curl -k`,
+    `rejectUnauthorized: false`). C'est l'erreur la plus répandue et la plus dangereuse : le trafic reste chiffré
+    mais n'est plus **authentifié**, donc un attaquant en position d'intercepteur présente son propre certificat et
+    lit tout en clair. L'autre faute classique est de **laisser activées les vieilles versions** (SSLv3, TLS 1.0/1.1)
+    ou des suites faibles (RC4, 3DES, export) : un attaquant force alors la connexion à se rabattre sur un protocole
+    cassé (*downgrade*). On corrige en gardant la validation par défaut et en n'autorisant que TLS 1.2/1.3.
+  en: |
+    **Disabling certificate verification** to "make a request work" (`verify=False`, `curl -k`,
+    `rejectUnauthorized: false`). It is the most common and most dangerous mistake: the traffic stays encrypted but
+    is no longer **authenticated**, so a man-in-the-middle presents their own certificate and reads everything in
+    clear. The other classic fault is **leaving old versions enabled** (SSLv3, TLS 1.0/1.1) or weak suites (RC4,
+    3DES, export): an attacker then forces the connection to fall back to a broken protocol (*downgrade*). Fix it by
+    keeping default validation and allowing only TLS 1.2/1.3.
+
+bestPractice:
+  fr: |
+    - **N'activez que TLS 1.2 et 1.3** ; désactivez SSLv2/v3 et TLS 1.0/1.1 partout.
+    - **Ne désactivez jamais la validation du certificat** côté client (`verify=False`, `-k` sont interdits en prod).
+    - **Préférez des suites AEAD avec ECDHE** (AES-GCM) pour garantir la Perfect Forward Secrecy.
+    - **Activez HSTS** pour forcer HTTPS et empêcher les attaques de *downgrade*.
+    - **Testez régulièrement** votre configuration (SSL Labs, `testssl.sh`) et surveillez l'expiration des certificats.
+  en: |
+    - **Enable only TLS 1.2 and 1.3**; disable SSLv2/v3 and TLS 1.0/1.1 everywhere.
+    - **Never disable certificate validation** on the client (`verify=False`, `-k` are forbidden in production).
+    - **Prefer AEAD suites with ECDHE** (AES-GCM) to guarantee Perfect Forward Secrecy.
+    - **Enable HSTS** to force HTTPS and prevent *downgrade* attacks.
+    - **Test your configuration regularly** (SSL Labs, `testssl.sh`) and monitor certificate expiry.
+
+exercise:
+  statement:
+    fr: |
+      Une application mobile n'arrive pas à joindre son API à cause d'une erreur de certificat. Un développeur
+      « corrige » le problème ainsi :
+
+      ```python
+      resp = requests.get("https://api.example.com/login", verify=False)
+      ```
+
+      1. Expliquez pourquoi c'est un **risque de sécurité** majeur, et pas seulement un mauvais style.
+      2. Donnez la bonne approche pour un vrai problème de certificat (par ex. une autorité interne).
+    en: |
+      A mobile app cannot reach its API because of a certificate error. A developer "fixes" it like this:
+
+      ```python
+      resp = requests.get("https://api.example.com/login", verify=False)
+      ```
+
+      1. Explain why this is a major **security risk**, not just bad style.
+      2. Give the right approach for a genuine certificate problem (e.g. an internal authority).
+  solution:
+    file: solution.py
+    lang: python
+    code: |
+      import requests
+
+      # 1) verify=False disables authentication of the server. TLS still
+      #    encrypts, but a man-in-the-middle can present any certificate and
+      #    read/alter the login traffic. The "fix" silently removes the single
+      #    protection that stops impersonation.
+
+      # 2) If the server uses an internal/private Certificate Authority, do NOT
+      #    disable verification: trust that CA explicitly by pointing `verify`
+      #    at its CA bundle. Validation stays ON, only the trusted set changes.
+      resp = requests.get(
+          "https://api.example.com/login",
+          verify="/etc/ssl/certs/internal-ca.pem",   # internal CA bundle
+          timeout=10,
+      )
+      resp.raise_for_status()
+      print("Validated against the internal CA:", resp.status_code)
+    note:
+      fr: "On ne désactive jamais la validation : si l'autorité est interne, on la déclare de confiance via son bundle. La vérification reste active, seul l'ensemble des autorités de confiance change."
+      en: "Never disable validation: if the authority is internal, declare it trusted via its CA bundle. Verification stays on; only the set of trusted authorities changes."
+
+quiz:
+  - q:
+      fr: "Pourquoi TLS combine-t-il chiffrement asymétrique et symétrique ?"
+      en: "Why does TLS combine asymmetric and symmetric encryption?"
+    options:
+      fr:
+        - "Pour utiliser deux fois plus de clés"
+        - "L'asymétrique sert à se mettre d'accord sur une clé, le symétrique (rapide) chiffre ensuite les données"
+        - "Parce que le symétrique n'est pas sûr"
+        - "Pour éviter les certificats"
+      en:
+        - "To use twice as many keys"
+        - "Asymmetric agrees on a key, then the fast symmetric encrypts the data"
+        - "Because symmetric is not secure"
+        - "To avoid certificates"
+    answer: 1
+    why:
+      fr: "L'asymétrique est sûr mais lent et sert au handshake pour dériver une clé de session ; ensuite, le symétrique (AES) chiffre rapidement tout le trafic."
+      en: "Asymmetric is secure but slow and is used in the handshake to derive a session key; then symmetric (AES) encrypts all traffic quickly."
+  - q:
+      fr: "Qu'apporte la Perfect Forward Secrecy (ECDHE) ?"
+      en: "What does Perfect Forward Secrecy (ECDHE) provide?"
+    options:
+      fr:
+        - "Un vol futur de la clé privée ne déchiffre pas le trafic passé enregistré"
+        - "Des connexions plus lentes"
+        - "L'absence de certificat"
+        - "Un chiffrement sans clé"
+      en:
+        - "A future theft of the private key cannot decrypt past recorded traffic"
+        - "Slower connections"
+        - "No need for a certificate"
+        - "Encryption without a key"
+    answer: 0
+    why:
+      fr: "Avec ECDHE, la clé de session est éphémère et jamais transmise : compromettre la clé privée du serveur plus tard ne permet pas de déchiffrer les sessions passées."
+      en: "With ECDHE, the session key is ephemeral and never transmitted: compromising the server's private key later does not decrypt past sessions."
+  - q:
+      fr: "Quelles versions du protocole faut-il activer aujourd'hui ?"
+      en: "Which protocol versions should you enable today?"
+    options:
+      fr:
+        - "SSLv3 et TLS 1.0"
+        - "Toutes les versions pour la compatibilité"
+        - "TLS 1.2 et TLS 1.3 uniquement"
+        - "Seulement SSLv2"
+      en:
+        - "SSLv3 and TLS 1.0"
+        - "All versions for compatibility"
+        - "TLS 1.2 and TLS 1.3 only"
+        - "Only SSLv2"
+    answer: 2
+    why:
+      fr: "SSLv3 et TLS 1.0/1.1 sont cassés ou obsolètes ; on n'active que TLS 1.2 (avec de bonnes suites) et TLS 1.3."
+      en: "SSLv3 and TLS 1.0/1.1 are broken or obsolete; enable only TLS 1.2 (with good suites) and TLS 1.3."
+  - q:
+      fr: "Pourquoi `verify=False` (ou `curl -k`) est-il dangereux ?"
+      en: "Why is `verify=False` (or `curl -k`) dangerous?"
+    options:
+      fr:
+        - "Cela rend la requête plus lente"
+        - "Cela supprime l'authentification : un intercepteur peut se faire passer pour le serveur"
+        - "Cela désactive le chiffrement uniquement"
+        - "Cela n'a aucun effet"
+      en:
+        - "It makes the request slower"
+        - "It removes authentication: a man-in-the-middle can impersonate the server"
+        - "It only disables encryption"
+        - "It has no effect"
+    answer: 1
+    why:
+      fr: "Sans validation du certificat, rien ne prouve l'identité du serveur : un attaquant en coupure présente son propre certificat et lit ou modifie le trafic."
+      en: "Without certificate validation, nothing proves the server's identity: a man-in-the-middle presents their own certificate and reads or alters the traffic."
+  - q:
+      fr: "Que décrit une suite comme ECDHE-RSA-AES256-GCM-SHA384 ?"
+      en: "What does a suite like ECDHE-RSA-AES256-GCM-SHA384 describe?"
+    options:
+      fr:
+        - "Une version de navigateur"
+        - "La combinaison échange de clés / authentification / chiffrement / hachage utilisée"
+        - "Un nom de certificat"
+        - "Une adresse IP"
+      en:
+        - "A browser version"
+        - "The key-exchange / authentication / encryption / hash combination used"
+        - "A certificate name"
+        - "An IP address"
+    answer: 1
+    why:
+      fr: "Une suite cryptographique décrit l'ensemble : ECDHE (échange de clés), RSA (authentification), AES-256-GCM (chiffrement), SHA-384 (hachage)."
+      en: "A cipher suite describes the whole set: ECDHE (key exchange), RSA (authentication), AES-256-GCM (encryption), SHA-384 (hashing)."

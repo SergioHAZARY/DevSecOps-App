@@ -2,10 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Loader2, Send, Sparkles } from "lucide-react";
+import { ArrowRight, ExternalLink, Loader2, Send, Settings, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogTitle, DialogTrigger, SheetContent } from "@/components/ui/dialog";
-import { ask, type AssistantAnswer, type AssistantDoc } from "@/lib/assistant";
+import { ask, rankDocs, type AssistantAnswer, type AssistantDoc } from "@/lib/assistant";
+import { computeAnswer } from "@/lib/answerers";
+import { askLlm, DEFAULT_MODEL, type LlmSettings } from "@/lib/llm";
 import { localePath } from "@/lib/i18n";
 import { asset } from "@/lib/site";
 import type { Locale } from "@/lib/types";
@@ -25,29 +27,68 @@ export interface AssistantStrings {
   suggestions: string[];
   clear: string;
   close: string;
+  exactAnswer: string;
+  related: string;
+  settings: string;
+  online: string;
+  offline: string;
+  aiThinking: string;
+  aiError: string;
+  enableOnlineTitle: string;
+  enableOnlineHelp: string;
+  apiKeyLabel: string;
+  apiKeyPlaceholder: string;
+  modelLabel: string;
+  webSearchLabel: string;
+  save: string;
+  remove: string;
+  getKey: string;
 }
 
 interface Message {
   role: "user" | "assistant";
-  text: string;
-  found?: boolean;
+  exact?: string; // direct computed answer (e.g. a base conversion)
+  steps?: string;
+  text?: string; // prose answer (from the AI or from the courses)
+  pending?: boolean; // online AI in flight
+  error?: boolean;
+  offlineMiss?: boolean; // nothing found and no key/offline
   sources?: AssistantAnswer["sources"];
 }
 
+const LS = { key: "assistant.apiKey", model: "assistant.model", web: "assistant.web" };
+
+function loadSettings(): LlmSettings {
+  try {
+    return {
+      apiKey: localStorage.getItem(LS.key) ?? "",
+      model: localStorage.getItem(LS.model) || DEFAULT_MODEL,
+      webSearch: localStorage.getItem(LS.web) !== "0",
+    };
+  } catch {
+    return { apiKey: "", model: DEFAULT_MODEL, webSearch: true };
+  }
+}
+
 /**
- * Offline AI assistant. Loads the course corpus (public/assistant/<locale>.json,
- * precached by the service worker) and answers questions from it with on-device
- * retrieval — no network, no API key. When a question falls outside the courses it
- * says so and explains that online research needs a connection and a configured key.
+ * Offline-first AI assistant. It answers from the course corpus
+ * (public/assistant/<locale>.json, precached) with on-device retrieval and
+ * exact computed answers (base conversions), giving the answer first, then the
+ * source lessons. If the user saved their own Anthropic API key and is online,
+ * it also writes a direct answer and can web-search questions outside the
+ * courses — the key stays on the device and is sent only to Anthropic.
  */
 export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }) {
   const [open, setOpen] = React.useState(false);
   const [docs, setDocs] = React.useState<AssistantDoc[] | null>(null);
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
+  const [settings, setSettings] = React.useState<LlmSettings>({ apiKey: "", model: DEFAULT_MODEL, webSearch: true });
+  const [showSettings, setShowSettings] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
-  // Load the corpus once, the first time the panel opens.
+  React.useEffect(() => setSettings(loadSettings()), []);
+
   React.useEffect(() => {
     if (!open || docs !== null) return;
     let cancelled = false;
@@ -64,15 +105,65 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages]);
 
-  const submit = (question: string) => {
+  const saveSettings = (s: LlmSettings) => {
+    setSettings(s);
+    try {
+      if (s.apiKey) localStorage.setItem(LS.key, s.apiKey);
+      else localStorage.removeItem(LS.key);
+      localStorage.setItem(LS.model, s.model || DEFAULT_MODEL);
+      localStorage.setItem(LS.web, s.webSearch ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  const onlineReady = () => typeof navigator !== "undefined" && navigator.onLine && !!settings.apiKey;
+
+  const submit = async (question: string) => {
     const q = question.trim();
     if (!q) return;
     setInput("");
-    const result = docs ? ask(q, docs) : { found: false, answer: "", sources: [] };
+    setShowSettings(false);
+
+    const compute = computeAnswer(q, locale);
+    const offline = docs ? ask(q, docs) : ({ found: false, answer: "", sources: [] } as AssistantAnswer);
+
+    setMessages((m) => [...m, { role: "user", text: q }]);
+
+    if (onlineReady() && docs) {
+      // Online: stream a direct answer, grounded in the retrieved excerpts.
+      setMessages((m) => [...m, { role: "assistant", pending: true, exact: compute?.answer, steps: compute?.steps, sources: offline.sources }]);
+      try {
+        const ranked = rankDocs(q, docs);
+        const aiText = await askLlm(q, ranked, settings, locale);
+        setMessages((m) => replaceLast(m, { role: "assistant", exact: compute?.answer, steps: compute?.steps, text: aiText, sources: offline.sources }));
+      } catch {
+        setMessages((m) =>
+          replaceLast(m, {
+            role: "assistant",
+            exact: compute?.answer,
+            steps: compute?.steps,
+            text: offline.found ? offline.answer : undefined,
+            error: true,
+            offlineMiss: !offline.found && !compute,
+            sources: offline.sources,
+          }),
+        );
+      }
+      return;
+    }
+
+    // Offline (or no key): exact computed answer first, then the course excerpt.
     setMessages((m) => [
       ...m,
-      { role: "user", text: q },
-      { role: "assistant", text: result.found ? result.answer : t.notFound, found: result.found, sources: result.sources },
+      {
+        role: "assistant",
+        exact: compute?.answer,
+        steps: compute?.steps,
+        text: offline.found ? offline.answer : undefined,
+        offlineMiss: !offline.found && !compute,
+        sources: offline.sources,
+      },
     ]);
   };
 
@@ -89,97 +180,235 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
         </button>
       </DialogTrigger>
       <SheetContent closeLabel={t.close} side="right" className="flex w-full flex-col p-0 sm:max-w-md">
-        <div className="border-b px-4 py-3 pr-12">
-          <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-            <Sparkles className="size-4 text-primary" aria-hidden="true" />
-            {t.title}
-          </DialogTitle>
-          <DialogDescription className="text-xs">{t.subtitle}</DialogDescription>
+        <div className="flex items-start justify-between gap-2 border-b px-4 py-3 pr-12">
+          <div className="min-w-0">
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+              <Sparkles className="size-4 text-primary" aria-hidden="true" />
+              {t.title}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {settings.apiKey ? t.online : t.subtitle}
+            </DialogDescription>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSettings((s) => !s)}
+            aria-label={t.settings}
+            aria-pressed={showSettings}
+            className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <Settings className="size-4" aria-hidden="true" />
+          </button>
         </div>
 
-        <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-          {messages.length === 0 && (
-            <>
-              <div className="rounded-lg bg-muted/60 p-3 text-sm">{t.welcome}</div>
-              <div className="flex flex-wrap gap-2">
-                {t.suggestions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => submit(s)}
-                    className="rounded-full border px-3 py-1.5 text-left text-xs hover:border-primary hover:bg-accent"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+        {showSettings ? (
+          <SettingsPanel t={t} settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)} />
+        ) : (
+          <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+            {messages.length === 0 && (
+              <>
+                <div className="rounded-lg bg-muted/60 p-3 text-sm">{t.welcome}</div>
+                <div className="flex flex-wrap gap-2">
+                  {t.suggestions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => submit(s)}
+                      className="rounded-full border px-3 py-1.5 text-left text-xs hover:border-primary hover:bg-accent"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
 
-          {messages.map((m, i) =>
-            m.role === "user" ? (
-              <div key={i} className="ml-auto max-w-[85%] rounded-lg rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">
-                {m.text}
-              </div>
-            ) : (
-              <div key={i} className="max-w-[92%] space-y-2">
-                <div className="rounded-lg rounded-bl-sm border bg-card px-3 py-2 text-sm leading-relaxed">{m.text}</div>
-                {!m.found && <p className="px-1 text-xs text-muted-foreground">{t.onlineHint}</p>}
-                {m.sources && m.sources.length > 0 && (
-                  <div className="px-1">
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.sources}</p>
-                    <ul className="space-y-1">
-                      {m.sources.map((s) => (
-                        <li key={s.url}>
-                          <Link
-                            href={localePath(locale, s.url)}
-                            onClick={() => setOpen(false)}
-                            className="group flex items-start gap-1.5 text-sm text-primary hover:underline"
-                          >
-                            <ArrowRight className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                            <span>
-                              {s.title}
-                              <span className="block text-xs text-muted-foreground">
-                                {s.module} · {s.course}
+            {messages.map((m, i) =>
+              m.role === "user" ? (
+                <div key={i} className="ml-auto max-w-[85%] rounded-lg rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">
+                  {m.text}
+                </div>
+              ) : (
+                <div key={i} className="max-w-[92%] space-y-2">
+                  {m.exact && (
+                    <div className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2">
+                      <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-primary">{t.exactAnswer}</p>
+                      <p className="mt-0.5 font-mono text-sm font-semibold">{m.exact}</p>
+                      {m.steps && <p className="mt-1 text-xs text-muted-foreground">{m.steps}</p>}
+                    </div>
+                  )}
+
+                  {m.pending && (
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      {t.aiThinking}
+                    </p>
+                  )}
+
+                  {m.text && (
+                    <div className="whitespace-pre-wrap rounded-lg rounded-bl-sm border bg-card px-3 py-2 text-sm leading-relaxed">{m.text}</div>
+                  )}
+
+                  {m.offlineMiss && !m.pending && (
+                    <div className="rounded-lg border bg-card px-3 py-2 text-sm">
+                      <p>{t.notFound}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{t.onlineHint}</p>
+                    </div>
+                  )}
+                  {m.error && <p className="px-1 text-xs text-muted-foreground">{t.aiError}</p>}
+
+                  {m.sources && m.sources.length > 0 && (
+                    <div className="px-1">
+                      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.related}</p>
+                      <ul className="space-y-1">
+                        {m.sources.map((s) => (
+                          <li key={s.url}>
+                            <Link
+                              href={localePath(locale, s.url)}
+                              onClick={() => setOpen(false)}
+                              className="group flex items-start gap-1.5 text-sm text-primary hover:underline"
+                            >
+                              <ArrowRight className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                              <span>
+                                {s.title}
+                                <span className="block text-xs text-muted-foreground">
+                                  {s.module} · {s.course}
+                                </span>
                               </span>
-                            </span>
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            ),
-          )}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              ),
+            )}
 
-          {docs === null && open && (
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              {t.thinking}
-            </p>
-          )}
-        </div>
+            {docs === null && open && (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                {t.thinking}
+              </p>
+            )}
+          </div>
+        )}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(input);
-          }}
-          className="flex items-center gap-2 border-t p-3"
-        >
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={t.placeholder}
-            aria-label={t.placeholder}
-            className="h-11 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <Button type="submit" size="icon" className="size-11 shrink-0" aria-label={t.send} disabled={!input.trim()}>
-            <Send className="size-4" aria-hidden="true" />
-          </Button>
-        </form>
+        {!showSettings && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit(input);
+            }}
+            className="flex items-center gap-2 border-t p-3"
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={t.placeholder}
+              aria-label={t.placeholder}
+              className="h-11 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <Button type="submit" size="icon" className="size-11 shrink-0" aria-label={t.send} disabled={!input.trim()}>
+              <Send className="size-4" aria-hidden="true" />
+            </Button>
+          </form>
+        )}
       </SheetContent>
     </Dialog>
+  );
+}
+
+function replaceLast(list: Message[], msg: Message): Message[] {
+  const copy = list.slice();
+  copy[copy.length - 1] = msg;
+  return copy;
+}
+
+function SettingsPanel({
+  t,
+  settings,
+  onSave,
+  onClose,
+}: {
+  t: AssistantStrings;
+  settings: LlmSettings;
+  onSave: (s: LlmSettings) => void;
+  onClose: () => void;
+}) {
+  const [apiKey, setApiKey] = React.useState(settings.apiKey);
+  const [model, setModel] = React.useState(settings.model);
+  const [webSearch, setWebSearch] = React.useState(settings.webSearch);
+
+  return (
+    <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm">
+      <div>
+        <h3 className="font-semibold">{t.enableOnlineTitle}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">{t.enableOnlineHelp}</p>
+      </div>
+
+      <label className="block">
+        <span className="text-xs font-medium">{t.apiKeyLabel}</span>
+        <input
+          type="password"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          placeholder={t.apiKeyPlaceholder}
+          autoComplete="off"
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </label>
+
+      <label className="block">
+        <span className="text-xs font-medium">{t.modelLabel}</span>
+        <input
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          placeholder={DEFAULT_MODEL}
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </label>
+
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={webSearch} onChange={(e) => setWebSearch(e.target.checked)} className="size-4" />
+        <span className="text-xs font-medium">{t.webSearchLabel}</span>
+      </label>
+
+      <a
+        href="https://console.anthropic.com/settings/keys"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+      >
+        {t.getKey}
+        <ExternalLink className="size-3" aria-hidden="true" />
+      </a>
+
+      <div className="flex gap-2 pt-1">
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => {
+            onSave({ apiKey: apiKey.trim(), model: model.trim() || DEFAULT_MODEL, webSearch });
+            onClose();
+          }}
+        >
+          {t.save}
+        </Button>
+        {settings.apiKey && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setApiKey("");
+              onSave({ apiKey: "", model: model.trim() || DEFAULT_MODEL, webSearch });
+            }}
+          >
+            {t.remove}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
