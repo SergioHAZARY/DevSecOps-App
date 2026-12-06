@@ -1,0 +1,421 @@
+description:
+  fr: "TP guidé Recon-ng sur la cible d'entraînement autorisée demo.testfire.net : workspace, modules OSINT, sous-domaines, e-mails publics et rapport."
+  en: "Guided Recon-ng lab on the authorised training target demo.testfire.net: workspace, OSINT modules, subdomains, public emails and a report."
+duration: 25
+
+intro:
+  fr: |
+    **Recon-ng** est un *framework* d'OSINT (*Open Source Intelligence*, renseignement en sources ouvertes) :
+    un outil modulaire qui automatise la collecte d'informations **publiques** sur un domaine. Il fonctionne
+    dans une console, exactement comme Metasploit : on **charge** un module, on **règle** ses options, on
+    **lance** la collecte, et les résultats s'accumulent dans une base locale. Imaginez un classeur à fiches
+    où chaque module remplit une rubrique (sous-domaines, e-mails, adresses IP) sans jamais toucher au serveur
+    cible de façon intrusive.
+
+    Dans ce TP, vous allez mener une enquête de reconnaissance **passive** sur **demo.testfire.net**, un site
+    **volontairement vulnérable** publié par IBM/Altoro Mutual pour l'entraînement. Vous créerez un workspace,
+    chargerez plusieurs modules (`bing_domain_web`, `whois_pocs`, `hackertarget`, `netcraft`, `brute_hosts`,
+    `pgp_search`), trouverez des sous-domaines et des e-mails publics, puis produirez un rapport.
+
+    **Rappel d'autorisation :** demo.testfire.net est une cible **publique et explicitement autorisée** pour
+    l'apprentissage. N'utilisez jamais Recon-ng contre un domaine qui ne vous appartient pas et pour lequel
+    vous n'avez pas une autorisation écrite. Même passive, la reconnaissance d'un tiers sans accord peut être
+    illégale.
+  en: |
+    **Recon-ng** is an OSINT (*Open Source Intelligence*) framework: a modular tool that automates the
+    gathering of **public** information about a domain. It runs in a console exactly like Metasploit: you
+    **load** a module, **set** its options, **run** the collection, and the results accumulate in a local
+    database. Picture a card-index binder where each module fills in one section (subdomains, emails, IP
+    addresses) without ever touching the target server intrusively.
+
+    In this lab you will run a **passive** reconnaissance investigation on **demo.testfire.net**, a site
+    **deliberately made vulnerable** by IBM/Altoro Mutual for training. You will create a workspace, load
+    several modules (`bing_domain_web`, `whois_pocs`, `hackertarget`, `netcraft`, `brute_hosts`,
+    `pgp_search`), find subdomains and public emails, then produce a report.
+
+    **Authorisation reminder:** demo.testfire.net is a **public and explicitly authorised** training target.
+    Never use Recon-ng against a domain you do not own and for which you have no written authorisation. Even
+    passive, reconnaissance of a third party without consent can be illegal.
+
+sections:
+  - heading:
+      fr: "Recon-ng : un framework OSINT modulaire"
+      en: "Recon-ng: a modular OSINT framework"
+    body:
+      fr: |
+        Recon-ng est écrit en Python et pensé comme Metasploit : tout passe par une console et des **modules**
+        spécialisés. Le cycle de travail est toujours le même :
+
+        1. `modules search <mot-clé>` : chercher un module.
+        2. `modules load <chemin>` : charger un module (ex. `recon/domains-hosts/hackertarget`).
+        3. `options set <OPTION> <valeur>` : régler ses paramètres (souvent `SOURCE` = le domaine).
+        4. `run` : exécuter la collecte, qui remplit la base de données du workspace.
+        5. `show hosts`, `show contacts`, `show domains` : afficher ce qui a été trouvé.
+
+        Les familles de modules sont nommées par entrée/sortie : `domains-hosts` transforme un **domaine** en
+        **hôtes** (sous-domaines), `domains-contacts` en **contacts** (e-mails), `hosts-hosts` enrichit des
+        hôtes existants (résolution DNS, géolocalisation). Comprendre ce nommage permet de choisir le bon
+        module sans tâtonner.
+      en: |
+        Recon-ng is written in Python and designed like Metasploit: everything goes through a console and
+        specialised **modules**. The workflow is always the same:
+
+        1. `modules search <keyword>`: find a module.
+        2. `modules load <path>`: load a module (e.g. `recon/domains-hosts/hackertarget`).
+        3. `options set <OPTION> <value>`: set its parameters (often `SOURCE` = the domain).
+        4. `run`: execute the collection, which fills the workspace database.
+        5. `show hosts`, `show contacts`, `show domains`: display what was found.
+
+        Module families are named by input/output: `domains-hosts` turns a **domain** into **hosts**
+        (subdomains), `domains-contacts` into **contacts** (emails), `hosts-hosts` enriches existing hosts
+        (DNS resolution, geolocation). Understanding this naming lets you pick the right module without
+        guesswork.
+  - heading:
+      fr: "Workspace, collecte de sous-domaines et d'e-mails"
+      en: "Workspace, subdomain and email collection"
+    body:
+      fr: |
+        Un **workspace** isole une enquête : sa propre base de données, ses propres résultats. On en crée un
+        par cible avec `workspaces create testfire`, ce qui évite de mélanger les données de plusieurs clients.
+
+        Pour **demo.testfire.net**, on enchaîne des modules passifs qui interrogent des sources publiques
+        (moteurs de recherche, bases WHOIS, archives) plutôt que le serveur lui-même :
+
+        | Module | Ce qu'il collecte |
+        | --- | --- |
+        | `recon/domains-hosts/bing_domain_web` | sous-domaines vus par Bing |
+        | `recon/domains-hosts/hackertarget` | sous-domaines via l'API HackerTarget |
+        | `recon/domains-hosts/netcraft` | hôtes connus de Netcraft |
+        | `recon/domains-hosts/brute_hosts` | sous-domaines par dictionnaire |
+        | `recon/domains-contacts/whois_pocs` | contacts/e-mails des enregistrements WHOIS |
+        | `recon/domains-contacts/pgp_search` | e-mails publiés sur les serveurs de clés PGP |
+
+        Après chaque `run`, `show hosts` et `show contacts` montrent ce qui s'ajoute. On termine avec un module
+        de *reporting* (`reporting/csv`) pour exporter un fichier exploitable dans le rapport final.
+      en: |
+        A **workspace** isolates one investigation: its own database, its own results. You create one per
+        target with `workspaces create testfire`, which avoids mixing several clients' data.
+
+        For **demo.testfire.net**, you chain passive modules that query public sources (search engines, WHOIS
+        databases, archives) rather than the server itself:
+
+        | Module | What it collects |
+        | --- | --- |
+        | `recon/domains-hosts/bing_domain_web` | subdomains seen by Bing |
+        | `recon/domains-hosts/hackertarget` | subdomains via the HackerTarget API |
+        | `recon/domains-hosts/netcraft` | hosts known to Netcraft |
+        | `recon/domains-hosts/brute_hosts` | subdomains by dictionary |
+        | `recon/domains-contacts/whois_pocs` | contacts/emails from WHOIS records |
+        | `recon/domains-contacts/pgp_search` | emails published on PGP key servers |
+
+        After each `run`, `show hosts` and `show contacts` show what gets added. You finish with a *reporting*
+        module (`reporting/csv`) to export a file usable in the final report.
+  - heading:
+      fr: "Autorisation et défense : réduire ce que l'OSINT révèle"
+      en: "Authorisation and defence: reducing what OSINT reveals"
+    body:
+      fr: |
+        Tout ce que Recon-ng trouve ici était **déjà public** : il ne fait qu'agréger des données que
+        n'importe qui pouvait consulter. C'est la leçon défensive : une organisation ne peut pas « cacher »
+        son domaine, mais elle peut **réduire sa surface OSINT**.
+
+        **Note de défense — comment une organisation limite ce que l'OSINT expose :**
+
+        - Utiliser la **protection de la vie privée WHOIS** (*domain privacy*) pour masquer les e-mails et noms
+          des contacts dans les enregistrements de domaine.
+        - Préférer des **e-mails génériques** (`contact@`, `security@`) plutôt que des adresses nominatives
+          exposées sur le web et les serveurs PGP.
+        - **Cloisonner** les environnements de test/pré-production sur des sous-domaines non référencés et
+          protégés par authentification, pour qu'ils n'apparaissent pas dans les moteurs.
+        - Surveiller sa propre empreinte : faire régulièrement de l'OSINT **sur soi-même** pour repérer ce qui
+          fuite (sous-domaines oubliés, documents indexés, identifiants dans des fuites).
+      en: |
+        Everything Recon-ng finds here was **already public**: it merely aggregates data anyone could look up.
+        That is the defensive lesson: an organisation cannot "hide" its domain, but it can **reduce its OSINT
+        surface**.
+
+        **Defence note — how an organisation limits what OSINT exposes:**
+
+        - Use **WHOIS privacy** (*domain privacy*) to hide contact emails and names in the domain records.
+        - Prefer **generic emails** (`contact@`, `security@`) over named addresses exposed on the web and on
+          PGP key servers.
+        - **Segregate** test/staging environments on unlisted subdomains protected by authentication, so they
+          do not appear in search engines.
+        - Monitor your own footprint: regularly run OSINT **on yourself** to spot leaks (forgotten subdomains,
+          indexed documents, credentials in breaches).
+
+examples:
+  - title:
+      fr: "Démarrer Recon-ng et créer le workspace"
+      en: "Start Recon-ng and create the workspace"
+    file: 01_workspace.txt
+    lang: text
+    kind: neutral
+    code: |
+      # Launch the console, then create an isolated workspace for this target.
+      # A dedicated workspace keeps this investigation's data separate.
+      recon-ng
+      [recon-ng][default] > workspaces create testfire
+      [recon-ng][testfire] > marketplace install all   # install module set once
+      [recon-ng][testfire] > modules search domains-hosts
+    output: |
+      [*] Workspace 'testfire' created and selected.
+      ...
+        recon/domains-hosts/bing_domain_web
+        recon/domains-hosts/brute_hosts
+        recon/domains-hosts/hackertarget
+        recon/domains-hosts/netcraft
+    note:
+      fr: "Le *prompt* change de `default` à `testfire` : on travaille maintenant dans un workspace dédié à la cible autorisée. `modules search` liste les modules disponibles."
+      en: "The prompt changes from `default` to `testfire`: you now work in a workspace dedicated to the authorised target. `modules search` lists the available modules."
+  - title:
+      fr: "Collecter des sous-domaines (sources passives)"
+      en: "Collect subdomains (passive sources)"
+    file: 02_subdomains.txt
+    lang: text
+    kind: neutral
+    code: |
+      # Each module queries a public source for demo.testfire.net subdomains.
+      # Nothing is sent to the target server itself: this stays passive OSINT.
+      [recon-ng][testfire] > modules load recon/domains-hosts/bing_domain_web
+      [recon-ng][testfire][bing_domain_web] > options set SOURCE demo.testfire.net
+      [recon-ng][testfire][bing_domain_web] > run
+
+      [recon-ng][testfire] > modules load recon/domains-hosts/hackertarget
+      [recon-ng][testfire][hackertarget] > options set SOURCE demo.testfire.net
+      [recon-ng][testfire][hackertarget] > run
+
+      [recon-ng][testfire] > modules load recon/domains-hosts/netcraft
+      [recon-ng][testfire][netcraft] > options set SOURCE demo.testfire.net
+      [recon-ng][testfire][netcraft] > run
+
+      [recon-ng][testfire] > show hosts
+    output: |
+      +---------------------------------------------------------------+
+      | rowid | host               | ip_address | region | ... |
+      +---------------------------------------------------------------+
+      | 1     | demo.testfire.net  |            |        |     |
+      | 2     | www.testfire.net   |            |        |     |
+      +---------------------------------------------------------------+
+    note:
+      fr: "Trois modules, trois sources différentes, une seule base `hosts` qui se remplit. `show hosts` consolide les sous-domaines trouvés, sans doublons."
+      en: "Three modules, three different sources, one `hosts` table that fills up. `show hosts` consolidates the subdomains found, without duplicates."
+  - title:
+      fr: "Brute-force de sous-domaines par dictionnaire"
+      en: "Dictionary brute-force of subdomains"
+    file: 03_brute.txt
+    lang: text
+    kind: neutral
+    code: |
+      # brute_hosts tests a wordlist of common names (www, mail, dev, vpn...).
+      # It queries DNS only; still scoped to the authorised training domain.
+      [recon-ng][testfire] > modules load recon/domains-hosts/brute_hosts
+      [recon-ng][testfire][brute_hosts] > options set SOURCE demo.testfire.net
+      [recon-ng][testfire][brute_hosts] > run
+    output: |
+      [*] mail.testfire.net => No record found.
+      [*] www.testfire.net => 65.61.137.117
+      [*] Summary: hosts added = 1
+    note:
+      fr: "`brute_hosts` devine des noms courants. Il est plus bruyant que les sources passives (il fait des requêtes DNS), mais reste dans le périmètre autorisé."
+      en: "`brute_hosts` guesses common names. It is noisier than passive sources (it makes DNS queries), but stays within the authorised scope."
+  - title:
+      fr: "E-mails publics et export du rapport"
+      en: "Public emails and report export"
+    file: 04_emails_report.txt
+    lang: text
+    kind: neutral
+    code: |
+      # Harvest public emails from WHOIS points of contact and PGP key servers.
+      [recon-ng][testfire] > modules load recon/domains-contacts/whois_pocs
+      [recon-ng][testfire][whois_pocs] > options set SOURCE testfire.net
+      [recon-ng][testfire][whois_pocs] > run
+
+      [recon-ng][testfire] > modules load recon/domains-contacts/pgp_search
+      [recon-ng][testfire][pgp_search] > options set SOURCE testfire.net
+      [recon-ng][testfire][pgp_search] > run
+
+      [recon-ng][testfire] > show contacts
+
+      # Export everything collected into a CSV for the final report.
+      [recon-ng][testfire] > modules load reporting/csv
+      [recon-ng][testfire][csv] > options set FILENAME testfire_report.csv
+      [recon-ng][testfire][csv] > run
+    output: |
+      [*] 2 contacts added.
+      [*] 15 rows written to '~/.recon-ng/workspaces/testfire/testfire_report.csv'
+    note:
+      fr: "`whois_pocs` et `pgp_search` récoltent des e-mails déjà publiés. L'export CSV fige l'enquête dans un livrable : c'est la base du rapport de reconnaissance."
+      en: "`whois_pocs` and `pgp_search` harvest already-published emails. The CSV export freezes the investigation into a deliverable: the basis of the recon report."
+
+mistake:
+  fr: |
+    **Croire qu'une reconnaissance « passive » est toujours anodine, donc la lancer sur n'importe quel
+    domaine.** Deux pièges : d'abord, certains modules (`brute_hosts`, résolution DNS) **contactent** réellement
+    l'infrastructure et laissent des traces ; ensuite, même la pure agrégation de données publiques sur un tiers
+    non consentant peut violer la loi et les CGU des sources. On ne lance Recon-ng que contre un périmètre
+    autorisé : ici, la cible d'entraînement publique demo.testfire.net, jamais le domaine d'autrui.
+  en: |
+    **Believing "passive" reconnaissance is always harmless, and therefore running it on any domain.** Two
+    traps: first, some modules (`brute_hosts`, DNS resolution) actually **contact** the infrastructure and leave
+    traces; second, even pure aggregation of public data about a non-consenting third party can break the law and
+    the sources' terms of service. You run Recon-ng only against an authorised scope: here, the public training
+    target demo.testfire.net, never someone else's domain.
+
+bestPractice:
+  fr: |
+    - **Un workspace par cible** : jamais de données de clients différents mélangées dans la même base.
+    - **Privilégier les modules passifs** (moteurs, WHOIS, PGP) avant les modules actifs comme `brute_hosts`.
+    - **Documenter chaque `run`** : module, source, résultats, pour rendre l'enquête reproductible.
+    - **Exporter tôt** (`reporting/csv`) pour garder une trace horodatée du livrable.
+    - **Rester strictement dans le périmètre autorisé** et appliquer la défense OSINT (WHOIS privacy, e-mails génériques) sur ses propres domaines.
+  en: |
+    - **One workspace per target**: never mix different clients' data in the same database.
+    - **Prefer passive modules** (search engines, WHOIS, PGP) before active ones like `brute_hosts`.
+    - **Document every `run`**: module, source, results, to make the investigation reproducible.
+    - **Export early** (`reporting/csv`) to keep a timestamped trace of the deliverable.
+    - **Stay strictly within the authorised scope** and apply OSINT defence (WHOIS privacy, generic emails) on your own domains.
+
+exercise:
+  statement:
+    fr: |
+      Vous démarrez l'enquête de reconnaissance sur la cible autorisée **demo.testfire.net**. Écrivez la
+      séquence de commandes Recon-ng qui :
+
+      1. crée un workspace nommé `testfire` ;
+      2. collecte des sous-domaines avec `bing_domain_web` puis `hackertarget` ;
+      3. récolte des e-mails publics avec `whois_pocs` ;
+      4. affiche les hôtes et contacts trouvés, puis exporte un rapport CSV.
+
+      Rappelez en une phrase pourquoi cette enquête est légale ici.
+    en: |
+      You start the reconnaissance investigation on the authorised target **demo.testfire.net**. Write the
+      Recon-ng command sequence that:
+
+      1. creates a workspace named `testfire`;
+      2. collects subdomains with `bing_domain_web` then `hackertarget`;
+      3. harvests public emails with `whois_pocs`;
+      4. shows the hosts and contacts found, then exports a CSV report.
+
+      In one sentence, recall why this investigation is legal here.
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      recon-ng
+      workspaces create testfire
+
+      # Subdomains from two passive sources.
+      modules load recon/domains-hosts/bing_domain_web
+      options set SOURCE demo.testfire.net
+      run
+      modules load recon/domains-hosts/hackertarget
+      options set SOURCE demo.testfire.net
+      run
+
+      # Public emails from WHOIS points of contact.
+      modules load recon/domains-contacts/whois_pocs
+      options set SOURCE testfire.net
+      run
+
+      # Review and export.
+      show hosts
+      show contacts
+      modules load reporting/csv
+      options set FILENAME testfire_report.csv
+      run
+    note:
+      fr: "C'est légal parce que demo.testfire.net est une cible d'entraînement publique et explicitement autorisée ; on resterait hors-la-loi sur tout autre domaine sans autorisation écrite."
+      en: "It is legal because demo.testfire.net is a public, explicitly authorised training target; it would be unlawful on any other domain without written authorisation."
+
+quiz:
+  - q:
+      fr: "À quel outil Recon-ng ressemble-t-il dans sa logique d'utilisation ?"
+      en: "Which tool does Recon-ng resemble in how it is used?"
+    options:
+      fr:
+        - "À Metasploit : charger un module, régler des options, lancer `run`"
+        - "À un simple éditeur de texte"
+        - "À un pare-feu réseau"
+        - "À un gestionnaire de mots de passe"
+      en:
+        - "Metasploit: load a module, set options, `run`"
+        - "A simple text editor"
+        - "A network firewall"
+        - "A password manager"
+    answer: 0
+    why:
+      fr: "Recon-ng est un framework modulaire en console, calqué sur Metasploit : `modules load`, `options set`, `run`, `show`."
+      en: "Recon-ng is a modular console framework modelled on Metasploit: `modules load`, `options set`, `run`, `show`."
+  - q:
+      fr: "Pourquoi crée-t-on un workspace dédié avant de commencer ?"
+      en: "Why do you create a dedicated workspace before starting?"
+    options:
+      fr:
+        - "Pour chiffrer le trafic réseau"
+        - "Pour isoler les données de l'enquête dans leur propre base"
+        - "Pour contourner l'authentification de la cible"
+        - "Pour désactiver les modules passifs"
+      en:
+        - "To encrypt network traffic"
+        - "To isolate the investigation's data in its own database"
+        - "To bypass the target's authentication"
+        - "To disable passive modules"
+    answer: 1
+    why:
+      fr: "Un workspace donne à chaque enquête sa propre base de données, ce qui évite de mélanger les résultats de plusieurs cibles."
+      en: "A workspace gives each investigation its own database, which avoids mixing results from several targets."
+  - q:
+      fr: "Que fait la famille de modules `recon/domains-contacts/` ?"
+      en: "What does the `recon/domains-contacts/` module family do?"
+    options:
+      fr:
+        - "Elle scanne les ports ouverts"
+        - "Elle exploite une faille web"
+        - "Elle part d'un domaine pour trouver des contacts/e-mails"
+        - "Elle chiffre les résultats"
+      en:
+        - "It scans open ports"
+        - "It exploits a web flaw"
+        - "It turns a domain into contacts/emails"
+        - "It encrypts the results"
+    answer: 2
+    why:
+      fr: "Les modules `domains-contacts` (comme `whois_pocs`, `pgp_search`) transforment un domaine en adresses e-mail/contacts publics."
+      en: "The `domains-contacts` modules (like `whois_pocs`, `pgp_search`) turn a domain into public emails/contacts."
+  - q:
+      fr: "Quelle mesure réduit ce que l'OSINT révèle d'une organisation ?"
+      en: "Which measure reduces what OSINT reveals about an organisation?"
+    options:
+      fr:
+        - "Publier plus d'e-mails nominatifs sur le site"
+        - "Référencer les environnements de test dans les moteurs"
+        - "Désactiver le DNS du domaine principal"
+        - "Activer la protection WHOIS et utiliser des e-mails génériques"
+      en:
+        - "Publish more named emails on the site"
+        - "Index test environments in search engines"
+        - "Disable DNS for the main domain"
+        - "Enable WHOIS privacy and use generic emails"
+    answer: 3
+    why:
+      fr: "La WHOIS privacy masque les contacts, et les e-mails génériques évitent d'exposer des adresses nominatives : la surface OSINT diminue."
+      en: "WHOIS privacy hides contacts, and generic emails avoid exposing named addresses: the OSINT surface shrinks."
+  - q:
+      fr: "Pourquoi cette enquête Recon-ng est-elle autorisée ?"
+      en: "Why is this Recon-ng investigation authorised?"
+    options:
+      fr:
+        - "Parce que demo.testfire.net est une cible d'entraînement publique et autorisée"
+        - "Parce que l'OSINT est toujours légal sur n'importe quel domaine"
+        - "Parce qu'aucune donnée n'est jamais collectée"
+        - "Parce que Recon-ng anonymise l'analyste"
+      en:
+        - "Because demo.testfire.net is a public, authorised training target"
+        - "Because OSINT is always legal on any domain"
+        - "Because no data is ever collected"
+        - "Because Recon-ng anonymises the analyst"
+    answer: 0
+    why:
+      fr: "Seul le caractère public et explicitement autorisé de demo.testfire.net rend le TP légal ; sur un autre domaine il faudrait une autorisation écrite."
+      en: "Only the public, explicitly authorised nature of demo.testfire.net makes the lab legal; on another domain written authorisation would be required."

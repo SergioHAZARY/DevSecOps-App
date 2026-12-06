@@ -1,0 +1,392 @@
+description:
+  fr: "Scanner les ports avec Nmap : types de scan (-sS, -sT, -sU, -sV, -O, -Pn, -F, -T4), lire open/closed/filtered et se défendre."
+  en: "Scan ports with Nmap: scan types (-sS, -sT, -sU, -sV, -O, -Pn, -F, -T4), read open/closed/filtered, and defend against it."
+duration: 25
+
+intro:
+  fr: |
+    **Nmap** (*Network Mapper*) est l'outil de référence du **scan de ports**. Après avoir trouvé une machine
+    allumée, on veut savoir **quelles portes sont ouvertes** et **quel service écoute derrière chacune**. C'est
+    exactement ce que fait un scan de ports.
+
+    L'analogie : vous êtes devant un immeuble et vous testez chaque porte. Certaines sont **ouvertes** (un service
+    répond), d'autres **fermées** (personne derrière), d'autres encore **filtrées** par un vigile (un pare-feu
+    bloque votre coup d'œil). Nmap teste ces portes très vite et vous dresse la liste.
+
+    Dans cette leçon vous allez comparer les **types de scan** (`-sS` SYN furtif, `-sT` connect, `-sU` UDP),
+    détecter **services et versions** (`-sV`), deviner le **système d'exploitation** (`-O`), accélérer (`-T4`,
+    `-F`), ignorer le ping (`-Pn`), puis apprendre à **vous défendre** (pare-feu, fermeture des ports inutiles,
+    IDS). **Rappel légal : on ne scanne QUE des cibles autorisées** — ici `localhost` (votre propre machine) et
+    `scanme.nmap.org`, la cible officielle que le projet Nmap met à disposition. Scanner une adresse tierce sans
+    autorisation écrite est **illégal**.
+  en: |
+    **Nmap** (*Network Mapper*) is the reference tool for **port scanning**. Once you have found a machine that
+    is powered on, you want to know **which doors are open** and **which service listens behind each one**. That
+    is exactly what a port scan does.
+
+    The analogy: you stand in front of a building and try each door. Some are **open** (a service answers), some
+    are **closed** (nobody behind), and some are **filtered** by a guard (a firewall blocks your look). Nmap
+    tries all these doors very fast and gives you the list.
+
+    In this lesson you will compare the **scan types** (`-sS` stealth SYN, `-sT` connect, `-sU` UDP), detect
+    **services and versions** (`-sV`), guess the **operating system** (`-O`), go faster (`-T4`, `-F`), skip the
+    ping (`-Pn`), then learn to **defend yourself** (firewall, closing unused ports, IDS). **Legal reminder: you
+    scan ONLY authorised targets** — here `localhost` (your own machine) and `scanme.nmap.org`, the official
+    target the Nmap project provides. Scanning a third-party address without written authorisation is **illegal**.
+
+sections:
+  - heading:
+      fr: "Les grands types de scan Nmap"
+      en: "The main Nmap scan types"
+    body:
+      fr: |
+        Nmap propose plusieurs façons de frapper à une porte, chacune avec un compromis vitesse / discrétion /
+        fiabilité. Il faut choisir en connaissance de cause.
+
+        | Option | Nom | Ce qu'elle fait | À retenir |
+        |---|---|---|---|
+        | `-sS` | SYN scan | Ouvre à moitié la connexion (SYN puis abandon) | Rapide, discret, **nécessite root** |
+        | `-sT` | Connect scan | Ouvre une vraie connexion TCP complète | Pas de root requis, mais **plus bruyant** |
+        | `-sU` | UDP scan | Teste les ports UDP (DNS, SNMP...) | **Lent**, mais UDP est souvent oublié |
+        | `-sV` | Version | Interroge le service pour sa version | Base du diagnostic de vulnérabilités |
+        | `-O` | OS detection | Devine le système d'exploitation | Nécessite root, résultats approximatifs |
+        | `-Pn` | No ping | Saute la découverte, traite l'hôte comme vivant | Utile si la cible ignore le ping |
+        | `-F` | Fast | Ne teste que les 100 ports les plus courants | Beaucoup plus rapide qu'un scan complet |
+        | `-T4` | Timing | Règle le rythme d'envoi (0 lent à 5 agressif) | `-T4` = bon compromis sur réseau stable |
+
+        Le `-sS` reste le scan par défaut quand on est root : il n'achève jamais la connexion TCP, donc beaucoup de
+        services ne la journalisent pas. Sans privilèges, Nmap bascule automatiquement sur `-sT`.
+      en: |
+        Nmap offers several ways to knock on a door, each with a trade-off between speed, stealth and reliability.
+        You must choose knowingly.
+
+        | Option | Name | What it does | Remember |
+        |---|---|---|---|
+        | `-sS` | SYN scan | Half-opens the connection (SYN then drop) | Fast, stealthy, **needs root** |
+        | `-sT` | Connect scan | Opens a full real TCP connection | No root needed, but **noisier** |
+        | `-sU` | UDP scan | Tests UDP ports (DNS, SNMP...) | **Slow**, but UDP is often forgotten |
+        | `-sV` | Version | Queries the service for its version | Basis of vulnerability diagnosis |
+        | `-O` | OS detection | Guesses the operating system | Needs root, approximate results |
+        | `-Pn` | No ping | Skips discovery, treats host as alive | Useful if the target ignores ping |
+        | `-F` | Fast | Tests only the 100 most common ports | Much faster than a full scan |
+        | `-T4` | Timing | Sets send pace (0 slow to 5 aggressive) | `-T4` = good balance on a stable link |
+
+        `-sS` stays the default scan when you are root: it never completes the TCP connection, so many services do
+        not log it. Without privileges, Nmap automatically falls back to `-sT`.
+  - heading:
+      fr: "Lire le résultat : open, closed, filtered + versions"
+      en: "Reading the result: open, closed, filtered + versions"
+    body:
+      fr: |
+        Nmap classe chaque port dans l'un de trois états essentiels :
+
+        - **open** : un service écoute et répond. C'est une surface d'attaque potentielle.
+        - **closed** : l'hôte répond mais aucun service n'écoute sur ce port (réponse `RST`).
+        - **filtered** : aucune réponse claire — un **pare-feu** jette probablement les paquets. En soi,
+          « filtered » est une information : il y a une défense devant.
+
+        La **détection de version** (`-sV`) va plus loin : au lieu de deviner le service d'après le numéro de port,
+        Nmap dialogue avec lui pour obtenir sa **bannière** (`OpenSSH 9.6`, `Apache httpd 2.4.58`...). Associée à la
+        **détection d'OS** (`-O`), elle donne une photo précise de la cible. L'option combinée `-A` active d'un coup
+        version, OS, scripts par défaut et traceroute — pratique mais **très bruyante**, à réserver au lab.
+      en: |
+        Nmap sorts each port into one of three essential states:
+
+        - **open**: a service listens and replies. This is a potential attack surface.
+        - **closed**: the host answers but no service listens on that port (a `RST` reply).
+        - **filtered**: no clear answer — a **firewall** probably drops the packets. On its own, "filtered" is
+          information: there is a defence in front.
+
+        **Version detection** (`-sV`) goes further: instead of guessing the service from the port number, Nmap
+        talks to it to obtain its **banner** (`OpenSSH 9.6`, `Apache httpd 2.4.58`...). Combined with **OS
+        detection** (`-O`), it gives a precise picture of the target. The combined `-A` flag turns on version, OS,
+        default scripts and traceroute at once — handy but **very noisy**, to keep for the lab.
+  - heading:
+      fr: "Se défendre contre le scan"
+      en: "Defending against scanning"
+    body:
+      fr: |
+        Un scan n'est pas invisible : côté défense, on agit sur trois leviers.
+
+        1. **Pare-feu** : un pare-feu bien réglé transforme les ports non autorisés en `filtered`. L'attaquant perd
+           l'information « open/closed » et met beaucoup plus de temps à cartographier. Appliquez le principe du
+           moindre privilège : tout fermer, puis n'ouvrir que le strict nécessaire.
+        2. **Fermer les ports et services inutiles** : chaque service qui écoute est une porte. Un port fermé ne
+           peut pas être exploité. Désinstallez ou désactivez ce qui ne sert pas (Telnet, partages ouverts...).
+        3. **Détecter les scans (IDS)** : un IDS comme **Suricata** ou **Snort** reconnaît la signature d'un balayage
+           (beaucoup de ports testés en peu de temps depuis une IP) et lève une alerte. Un `fail2ban` peut alors
+           bannir l'adresse. Même un `-sS` furtif laisse ce motif statistique.
+
+        Autrement dit : réduisez la surface (ports), masquez-la (pare-feu), surveillez-la (IDS).
+      en: |
+        A scan is not invisible: on the defensive side, you act on three levers.
+
+        1. **Firewall**: a well-tuned firewall turns unauthorised ports into `filtered`. The attacker loses the
+           "open/closed" signal and takes far longer to map you. Apply least privilege: close everything, then open
+           only what is strictly needed.
+        2. **Close unused ports and services**: every listening service is a door. A closed port cannot be
+           exploited. Uninstall or disable whatever is not used (Telnet, open shares...).
+        3. **Detect scans (IDS)**: an IDS such as **Suricata** or **Snort** recognises a sweep's signature (many
+           ports probed in a short time from one IP) and raises an alert. A `fail2ban` can then ban the address.
+           Even a stealthy `-sS` leaves this statistical pattern.
+
+        In short: shrink the surface (ports), hide it (firewall), watch it (IDS).
+
+examples:
+  - title:
+      fr: "Scan SYN rapide de scanme.nmap.org"
+      en: "Fast SYN scan of scanme.nmap.org"
+    file: syn_scan.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # scanme.nmap.org is Nmap's OFFICIAL authorised target for practice.
+      # -sS: stealthy half-open SYN scan (needs root). -T4: faster pace on a stable link.
+      sudo nmap -sS -T4 scanme.nmap.org
+    output: |
+      Starting Nmap 7.95 ( https://nmap.org )
+      Nmap scan report for scanme.nmap.org (45.33.32.156)
+      Host is up (0.17s latency).
+      Not shown: 996 closed tcp ports (reset)
+      PORT      STATE    SERVICE
+      22/tcp    open     ssh
+      80/tcp    open     http
+      9929/tcp  open     nping-echo
+      31337/tcp filtered Elite
+    note:
+      fr: "Lisez bien les états : 22 et 80 sont `open` (services réels), 31337 est `filtered` (un filtre bloque la réponse). Les 996 autres ports sont `closed`."
+      en: "Read the states carefully: 22 and 80 are `open` (real services), 31337 is `filtered` (a filter blocks the reply). The other 996 ports are `closed`."
+  - title:
+      fr: "Détection de services, versions et OS"
+      en: "Service, version and OS detection"
+    file: version_os.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # -sV probes each open port for its exact version banner.
+      # -O tries to fingerprint the operating system (needs root).
+      sudo nmap -sV -O scanme.nmap.org
+    output: |
+      PORT      STATE SERVICE VERSION
+      22/tcp    open  ssh     OpenSSH 6.6.1p1 Ubuntu 2ubuntu2.13 (Ubuntu Linux; protocol 2.0)
+      80/tcp    open  http    Apache httpd 2.4.7 ((Ubuntu))
+      Device type: general purpose
+      Running: Linux 3.X|4.X
+      OS details: Linux 3.13 - 4.4
+    note:
+      fr: "`-sV` transforme « port 22 ouvert » en « OpenSSH 6.6.1 sur Ubuntu » : une version précise permet de chercher les vulnérabilités connues (CVE) du service."
+      en: "`-sV` turns \"port 22 open\" into \"OpenSSH 6.6.1 on Ubuntu\": a precise version lets you look up the service's known vulnerabilities (CVEs)."
+  - title:
+      fr: "Scan rapide quand la cible ignore le ping"
+      en: "Fast scan when the target ignores ping"
+    file: fast_pn.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # -Pn: skip host discovery and assume the host is up (useful if ping is blocked).
+      # -F: fast mode, only the 100 most common ports instead of 1000.
+      nmap -Pn -F scanme.nmap.org
+    output: |
+      Nmap scan report for scanme.nmap.org (45.33.32.156)
+      Host is up.
+      Not shown: 98 closed tcp ports (conn-refused)
+      PORT   STATE SERVICE
+      22/tcp open  ssh
+      80/tcp open  http
+      Nmap done: 1 IP address (1 host up) scanned in 2.98 seconds
+    note:
+      fr: "Sans `-Pn`, Nmap abandonnerait un hôte qui ne répond pas au ping. `-F` limite le scan aux 100 ports courants : idéal pour un premier coup d'œil rapide."
+      en: "Without `-Pn`, Nmap would give up on a host that does not answer ping. `-F` limits the scan to the 100 common ports: ideal for a quick first look."
+  - title:
+      fr: "Scan UDP léger des services courants"
+      en: "Light UDP scan of common services"
+    file: udp_scan.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # -sU scans UDP ports; UDP is slow, so limit to a few well-known ports with -p.
+      # DNS (53), SNMP (161) and NTP (123) are classic UDP services worth checking.
+      sudo nmap -sU -p 53,123,161 scanme.nmap.org
+    output: |
+      PORT    STATE         SERVICE
+      53/udp  open|filtered domain
+      123/udp closed        ntp
+      161/udp closed        snmp
+    note:
+      fr: "UDP ne renvoie souvent rien : Nmap affiche alors `open|filtered` (impossible de trancher). On restreint à quelques ports avec `-p` car un scan UDP complet est très lent."
+      en: "UDP often returns nothing: Nmap then shows `open|filtered` (it cannot decide). You restrict to a few ports with `-p` because a full UDP scan is very slow."
+  - title:
+      fr: "Côté défense : auditer ses propres ports"
+      en: "Defensive side: auditing your own ports"
+    file: audit_local.sh
+    lang: bash
+    kind: secure
+    code: |
+      # Scan your OWN machine to see what you expose, then close what you do not need.
+      nmap -sT localhost
+      # List listening sockets directly, without any scan (defender's view).
+      ss -tulpn
+      # Example firewall hardening: deny all, then allow only SSH (least privilege).
+      sudo ufw default deny incoming
+      sudo ufw allow 22/tcp
+      sudo ufw enable
+    output: |
+      PORT     STATE SERVICE
+      22/tcp   open  ssh
+      631/tcp  open  ipp
+      # After 'ufw default deny' + 'allow 22', an external -sS now sees 631 as filtered.
+    note:
+      fr: "Le défenseur scanne sa propre machine comme le ferait un attaquant, puis ferme le superflu (ici le port d'impression 631) : chaque port fermé est une porte en moins à surveiller."
+      en: "The defender scans their own machine as an attacker would, then closes the extras (here the printing port 631): every closed port is one less door to watch."
+
+mistake:
+  fr: |
+    **Croire qu'un scan `-sS` « furtif » est indétectable et le lancer sur n'importe quelle cible.** Le mot
+    « furtif » signifie seulement que la connexion TCP n'est pas achevée, donc moins journalisée par certains
+    services. Mais un IDS (Suricata, Snort) voit toujours le **motif** : des dizaines de ports testés en quelques
+    secondes depuis une seule IP. Vous serez repéré, et surtout : scanner une adresse hors de votre périmètre
+    autorisé reste **illégal**, furtif ou non.
+  en: |
+    **Believing a "stealth" `-sS` scan is undetectable and firing it at any target.** "Stealth" only means the
+    TCP connection is not completed, so it is less logged by some services. But an IDS (Suricata, Snort) still
+    sees the **pattern**: dozens of ports probed in a few seconds from a single IP. You will be spotted, and above
+    all: scanning an address outside your authorised scope is **illegal**, stealthy or not.
+
+bestPractice:
+  fr: |
+    - **Du léger au lourd** : commencez par `-F` ou quelques ports, n'allez vers `-p-` et `-A` que si besoin.
+    - **Adaptez le rythme** : `-T4` sur un réseau stable, `-T2` sur une cible fragile ; évitez `-T5` hors lab.
+    - **Lisez les trois états** : `open`, `closed` et surtout `filtered` qui révèle un pare-feu.
+    - **Vérifiez le périmètre avant chaque scan** : `localhost`, `scanme.nmap.org` ou autorisation écrite.
+    - **Côté défense** : fermez les ports inutiles, filtrez avec un pare-feu, surveillez avec un IDS.
+  en: |
+    - **From light to heavy**: start with `-F` or a few ports, move to `-p-` and `-A` only if needed.
+    - **Match the pace**: `-T4` on a stable network, `-T2` on a fragile target; avoid `-T5` outside the lab.
+    - **Read the three states**: `open`, `closed`, and above all `filtered` which reveals a firewall.
+    - **Check the scope before every scan**: `localhost`, `scanme.nmap.org`, or written authorisation.
+    - **On defence**: close unused ports, filter with a firewall, monitor with an IDS.
+
+exercise:
+  statement:
+    fr: |
+      Vous avez l'autorisation de scanner `scanme.nmap.org`. Vous voulez, en une seule commande :
+
+      1. faire un scan **SYN** furtif ;
+      2. détecter les **versions** des services ;
+      3. utiliser un rythme **rapide** (`-T4`) ;
+      4. et **ne pas** dépendre du ping (la cible pourrait le bloquer).
+
+      Écrivez la commande Nmap, puis citez une mesure de **défense** contre ce type de scan.
+    en: |
+      You are authorised to scan `scanme.nmap.org`. In a single command you want to:
+
+      1. run a stealthy **SYN** scan;
+      2. detect the services' **versions**;
+      3. use a **fast** pace (`-T4`);
+      4. and **not** depend on ping (the target might block it).
+
+      Write the Nmap command, then name one **defensive** measure against this kind of scan.
+  solution:
+    file: solution.sh
+    lang: bash
+    code: |
+      # -sS stealth SYN, -sV version detection, -T4 fast pace, -Pn skip ping.
+      sudo nmap -sS -sV -T4 -Pn scanme.nmap.org
+
+      # Defence: a firewall that denies by default turns unused ports into "filtered",
+      # unused services are closed, and an IDS (Suricata/Snort) alerts on the scan pattern.
+    note:
+      fr: "L'ordre des options n'a pas d'importance. `-Pn` est utile car un pare-feu qui bloque le ping ferait sinon abandonner Nmap avant même de scanner les ports."
+      en: "The order of the options does not matter. `-Pn` is useful because a firewall blocking ping would otherwise make Nmap give up before scanning any port."
+
+quiz:
+  - q:
+      fr: "Quelle est la particularité du scan SYN (`-sS`) ?"
+      en: "What is special about the SYN scan (`-sS`)?"
+    options:
+      fr:
+        - "Il scanne uniquement les ports UDP"
+        - "Il détecte le système d'exploitation"
+        - "Il n'achève pas la connexion TCP, ce qui le rend plus discret"
+        - "Il fonctionne sans privilèges root"
+      en:
+        - "It scans only UDP ports"
+        - "It detects the operating system"
+        - "It does not complete the TCP connection, making it stealthier"
+        - "It works without root privileges"
+    answer: 2
+    why:
+      fr: "`-sS` ouvre la connexion à moitié (SYN puis abandon) : beaucoup de services ne la journalisent pas, mais il nécessite les privilèges root."
+      en: "`-sS` half-opens the connection (SYN then drop): many services do not log it, but it needs root privileges."
+  - q:
+      fr: "Que signifie l'état `filtered` d'un port ?"
+      en: "What does a port's `filtered` state mean?"
+    options:
+      fr:
+        - "Un pare-feu bloque probablement les paquets, pas de réponse claire"
+        - "Un service répond normalement sur ce port"
+        - "Le port est fermé et renvoie un RST"
+        - "Le service est chiffré"
+      en:
+        - "A firewall probably blocks the packets, with no clear reply"
+        - "A service replies normally on that port"
+        - "The port is closed and returns a RST"
+        - "The service is encrypted"
+    answer: 0
+    why:
+      fr: "`filtered` signifie que Nmap n'obtient pas de réponse exploitable : un filtre (pare-feu) jette les paquets. C'est le signe d'une défense."
+      en: "`filtered` means Nmap gets no usable reply: a filter (firewall) drops the packets. It is the sign of a defence."
+  - q:
+      fr: "À quoi sert l'option `-sV` ?"
+      en: "What is the `-sV` option for?"
+    options:
+      fr:
+        - "À scanner tous les 65535 ports"
+        - "À sauter la découverte d'hôtes"
+        - "À accélérer le scan"
+        - "À détecter la version exacte des services qui écoutent"
+      en:
+        - "To scan all 65535 ports"
+        - "To skip host discovery"
+        - "To speed up the scan"
+        - "To detect the exact version of the listening services"
+    answer: 3
+    why:
+      fr: "`-sV` interroge chaque service ouvert pour obtenir sa bannière de version (ex. OpenSSH 9.6), base de la recherche de vulnérabilités."
+      en: "`-sV` queries each open service for its version banner (e.g. OpenSSH 9.6), the basis for vulnerability research."
+  - q:
+      fr: "Pourquoi utiliser `-Pn` dans un scan ?"
+      en: "Why use `-Pn` in a scan?"
+    options:
+      fr:
+        - "Pour chiffrer le trafic du scan"
+        - "Pour traiter l'hôte comme vivant même s'il ignore le ping"
+        - "Pour n'afficher que les ports ouverts"
+        - "Pour forcer un scan UDP"
+      en:
+        - "To encrypt the scan traffic"
+        - "To treat the host as alive even if it ignores ping"
+        - "To show only open ports"
+        - "To force a UDP scan"
+    answer: 1
+    why:
+      fr: "`-Pn` saute la phase de découverte : sans elle, un hôte qui bloque le ping serait abandonné par Nmap avant tout scan de ports."
+      en: "`-Pn` skips the discovery phase: without it, a host that blocks ping would be abandoned by Nmap before any port scan."
+  - q:
+      fr: "Quelle mesure permet de détecter qu'on est en train de se faire scanner ?"
+      en: "Which measure lets you detect that you are being scanned?"
+    options:
+      fr:
+        - "Augmenter la bande passante"
+        - "Ouvrir plus de ports"
+        - "Un IDS comme Suricata ou Snort qui reconnaît le motif du balayage"
+        - "Désactiver le DNS"
+      en:
+        - "Increasing bandwidth"
+        - "Opening more ports"
+        - "An IDS such as Suricata or Snort that recognises the sweep pattern"
+        - "Disabling DNS"
+    answer: 2
+    why:
+      fr: "Un IDS repère le motif statistique d'un scan (beaucoup de ports testés depuis une IP en peu de temps), même avec un `-sS` furtif, et lève une alerte."
+      en: "An IDS spots a scan's statistical pattern (many ports probed from one IP in a short time), even with a stealthy `-sS`, and raises an alert."

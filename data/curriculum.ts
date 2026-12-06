@@ -1301,6 +1301,28 @@ export const modules: Module[] = [
           l("caesar-cryptography", "Introduction à la cryptographie : le chiffre de César", "Introduction to cryptography: the Caesar cipher"),
         ],
       ),
+      course(
+        "8.12",
+        "recon-lab",
+        "advanced",
+        ["Travaux pratiques : Reconnaissance", "Hands-on Labs: Reconnaissance"],
+        [
+          "Reconnaissance passive et active en laboratoire autorisé : OSINT, Shodan, Nmap, Recon-ng et Maltego, avec six TP guidés sur des cibles d'entraînement légales.",
+          "Passive and active reconnaissance in an authorised lab: OSINT, Shodan, Nmap, Recon-ng and Maltego, with six guided practicals on legal training targets.",
+        ],
+        ["OSINT", "Nmap", "Shodan", "Recon-ng"],
+        [
+          l("passive-vs-active", "Reconnaissance passive vs active", "Passive vs active reconnaissance"),
+          l("shodan", "Reconnaissance avec Shodan", "Reconnaissance with Shodan"),
+          l("nmap-scanning", "Scanning de ports avec Nmap", "Port scanning with Nmap"),
+          l("lab-osint-scan", "TP : OSINT et scan léger d'un site", "Lab: OSINT and a light site scan"),
+          l("lab-recon-ng-domain", "TP : enquête sur un domaine avec Recon-ng", "Lab: investigating a domain with Recon-ng"),
+          l("lab-maltego-mapping", "TP : cartographier un domaine avec Maltego", "Lab: mapping a domain with Maltego"),
+          l("lab-whois-osint", "TP : analyse WHOIS et OSINT passif", "Lab: WHOIS analysis and passive OSINT"),
+          l("lab-recon-ng-full", "TP : enquête complète avec Recon-ng", "Lab: a full investigation with Recon-ng"),
+          l("lab-osint-company", "TP : profilage OSINT d'une organisation (passif, éthique)", "Lab: passive, ethical OSINT profiling of an organisation"),
+        ],
+      ),
     ],
   },
 ];
