@@ -1323,6 +1323,24 @@ export const modules: Module[] = [
           l("lab-osint-company", "TP : profilage OSINT d'une organisation (passif, éthique)", "Lab: passive, ethical OSINT profiling of an organisation"),
         ],
       ),
+      course(
+        "8.13",
+        "stacknova-complements",
+        "intermediate",
+        ["Compléments pratiques (StackNova)", "Practical Complements (StackNova)"],
+        [
+          "Compléments issus des supports StackNova : panorama des cyberattaques et défenses, bases des réseaux, commandes Linux réseau, HTML/CSS et capture de handshake Wi-Fi en labo autorisé.",
+          "Complements from the StackNova material: a tour of cyberattacks and defenses, networking basics, Linux network commands, HTML/CSS, and Wi-Fi handshake capture in an authorised lab.",
+        ],
+        ["Réseau", "Linux", "HTML", "Awareness"],
+        [
+          l("cyberattacks-defense", "Cyberattaques et défenses : comprendre et se protéger", "Cyberattacks and defenses: understand and protect"),
+          l("network-fundamentals", "Les bases des réseaux", "Networking fundamentals"),
+          l("linux-network-admin", "Commandes Linux d'administration réseau", "Linux network administration commands"),
+          l("html-css-basics", "Les bases du HTML et CSS", "HTML and CSS basics"),
+          l("wifi-handshake-lab", "TP : capture du handshake Wi-Fi (votre box)", "Lab: Wi-Fi handshake capture (your own AP)"),
+        ],
+      ),
     ],
   },
 ];

@@ -1,0 +1,435 @@
+description:
+  fr: "Capturer le 4-way handshake WPA2 de VOTRE PROPRE box, tester la force du mot de passe hors ligne, puis durcir le réseau (WPA3, longue phrase de passe, WPS désactivé)."
+  en: "Capture the WPA2 4-way handshake of YOUR OWN access point, test the password strength offline, then harden the network (WPA3, long passphrase, WPS off)."
+duration: 30
+
+intro:
+  fr: |
+    La sécurité d'un réseau **WPA2-PSK** (Wi-Fi Protected Access 2 - Pre-Shared Key) repose presque
+    entièrement sur la **force de votre mot de passe**. Pour le vérifier, un auditeur capture le **4-way
+    handshake** : la « poignée de main » en quatre messages qu'un appareil et la box échangent à la
+    connexion. Ce handshake ne contient **jamais** le mot de passe en clair, mais il contient de quoi
+    **tester** des mots de passe hors ligne, sur votre propre ordinateur, sans toucher au réseau.
+
+    L'analogie : imaginez une porte très sécurisée (la box) et une poignée de main secrète (le handshake)
+    qui prouve, sans la prononcer, que l'on connaît le mot de passe. Un attaquant qui enregistre cette
+    poignée de main peut ensuite, chez lui, essayer des millions de combinaisons jusqu'à retrouver celle
+    qui colle. Vous allez reproduire exactement cela — mais **uniquement contre votre propre box** — pour
+    mesurer si **votre** mot de passe tiendrait, puis le renforcer.
+
+    **Avertissement central et non négociable : vous ne faites ce TP que sur VOTRE PROPRE réseau** (dans
+    nos exemples, le SSID `MyLab-AP`, BSSID `AA:BB:CC:DD:EE:FF`), ou sur un périmètre pour lequel vous avez
+    une **autorisation écrite**. Capturer le handshake du réseau d'autrui est une **interception illégale**,
+    et forcer la reconnexion de ses appareils est une **attaque active** — un délit. Le vrai but de la
+    leçon n'est pas d'attaquer : c'est de **durcir** votre réseau.
+  en: |
+    The security of a **WPA2-PSK** (Wi-Fi Protected Access 2 - Pre-Shared Key) network rests almost
+    entirely on the **strength of your password**. To check it, an auditor captures the **4-way
+    handshake**: the four-message "handshake" that a device and the router exchange when connecting. This
+    handshake **never** contains the password in clear text, but it contains enough to **test** passwords
+    offline, on your own computer, without touching the network afterwards.
+
+    The analogy: picture a very secure door (the router) and a secret handshake (the handshake) that
+    proves you know the password without ever speaking it. An attacker who records that handshake can then,
+    at home, try millions of combinations until one fits. You will reproduce exactly this — but **only
+    against your own router** — to measure whether **your** password would hold, then strengthen it.
+
+    **Central, non-negotiable warning: you do this lab only on YOUR OWN network** (in our examples, the
+    SSID `MyLab-AP`, BSSID `AA:BB:CC:DD:EE:FF`), or on a scope you have **written authorisation** for.
+    Capturing someone else's handshake is **illegal interception**, and forcing their devices to reconnect
+    is an **active attack** — a crime. The real goal of this lesson is not to attack: it is to **harden**
+    your network.
+
+sections:
+  - heading:
+      fr: "Le 4-way handshake WPA2 (EAPOL)"
+      en: "The WPA2 4-way handshake (EAPOL)"
+    body:
+      fr: |
+        WPA2-PSK utilise le chiffrement **AES-CCMP** et une clé partagée dérivée du mot de passe. À chaque
+        connexion, la box et le client déroulent un échange **EAPOL** en quatre messages, le **4-way
+        handshake** :
+
+        1. La box envoie un nombre aléatoire (**ANonce**).
+        2. Le client répond avec son propre nombre (**SNonce**) et un **MIC** (Message Integrity Code).
+        3. La box confirme et installe les clés de session.
+        4. Le client accuse réception.
+
+        Le mot de passe n'est **jamais** transmis en clair : le **MIC** est un code calculé à partir du mot
+        de passe et des nonces. C'est précisément ce qui le rend testable **hors ligne** : en capturant le
+        handshake, on peut recalculer le MIC pour chaque mot de passe candidat et s'arrêter quand il
+        correspond. Aucun verrouillage côté box (comme un blocage après 3 essais) ne protège contre cela,
+        car tout se passe sur la machine de l'auditeur.
+      en: |
+        WPA2-PSK uses **AES-CCMP** encryption and a shared key derived from the password. On every
+        connection, the router and the client run an **EAPOL** exchange in four messages, the **4-way
+        handshake**:
+
+        1. The router sends a random number (**ANonce**).
+        2. The client replies with its own number (**SNonce**) and a **MIC** (Message Integrity Code).
+        3. The router confirms and installs the session keys.
+        4. The client acknowledges.
+
+        The password is **never** sent in clear text: the **MIC** is a code computed from the password and
+        the nonces. That is exactly what makes it testable **offline**: by capturing the handshake, you can
+        recompute the MIC for each candidate password and stop when it matches. No router-side lockout
+        (such as blocking after 3 attempts) protects against this, because everything happens on the
+        auditor's machine.
+  - heading:
+      fr: "Capturer le handshake de votre box"
+      en: "Capturing your router's handshake"
+    body:
+      fr: |
+        La capture se fait en **mode moniteur**, où la carte écoute toutes les trames 802.11 d'un canal
+        sans être connectée. Le déroulé contre **votre** box :
+
+        - `airmon-ng` passe la carte en mode moniteur (`wlan0` → `wlan0mon`) ;
+        - `airodump-ng` sans cible repère votre ligne : notez le **BSSID** et le **canal** de `MyLab-AP` ;
+        - `airodump-ng -c <canal> --bssid <votre BSSID> -w <fichier>` se cale sur votre réseau et enregistre.
+
+        Un handshake n'est capturé **que lorsqu'un appareil se (re)connecte**. Pour le déclencher, il suffit
+        souvent de couper/réactiver le Wi-Fi d'un de **vos** appareils. En laboratoire, on peut aussi
+        forcer la reconnexion d'un de **ses propres** appareils par une **désauthentification** ciblée
+        (`aireplay-ng -0`). **Ne visez jamais l'appareil d'un tiers** : forcer la reconnexion d'autrui est
+        une attaque active illégale. Quand airodump-ng affiche `WPA handshake: AA:BB:CC:DD:EE:FF`, le
+        fichier `.cap` contient les quatre messages.
+      en: |
+        Capture happens in **monitor mode**, where the card listens to all 802.11 frames on a channel
+        without being connected. The sequence against **your** router:
+
+        - `airmon-ng` puts the card into monitor mode (`wlan0` → `wlan0mon`);
+        - `airodump-ng` with no target spots your line: note the **BSSID** and **channel** of `MyLab-AP`;
+        - `airodump-ng -c <channel> --bssid <your BSSID> -w <file>` locks onto your network and records.
+
+        A handshake is captured **only when a device (re)connects**. To trigger it, toggling the Wi-Fi off
+        and on on one of **your** devices is often enough. In the lab you can also force one of **your own**
+        devices to reconnect with a targeted **deauthentication** (`aireplay-ng -0`). **Never target a
+        third party's device**: forcing someone else to reconnect is an illegal active attack. When
+        airodump-ng shows `WPA handshake: AA:BB:CC:DD:EE:FF`, the `.cap` file holds the four messages.
+  - heading:
+      fr: "Vérifier et tester votre mot de passe hors ligne"
+      en: "Verify and test your password offline"
+    body:
+      fr: |
+        Avant de « cracker » quoi que ce soit, **vérifiez** que la capture contient bien un handshake :
+        `aircrack-ng votre-capture-01.cap` affiche `(1 handshake)` à côté de l'ESSID si l'échange est
+        complet. Inutile de continuer tant que ce n'est pas le cas.
+
+        Ensuite, on teste la **force de votre propre mot de passe** hors ligne. Deux approches :
+
+        | Outil | Usage | Quand |
+        | --- | --- | --- |
+        | `aircrack-ng` | CPU, dictionnaire `.cap` direct | test rapide, petit dictionnaire |
+        | `hashcat -m 22000` | GPU, format `hc22000` | test réaliste, gros dictionnaire |
+
+        Si votre mot de passe figure dans `rockyou.txt` ou se casse en quelques minutes, il est **trop
+        faible** : changez-le. S'il résiste à un gros dictionnaire, c'est bon signe — mais la vraie réponse
+        reste de **durcir** le réseau (section suivante). Rappel : on ne teste que **sa propre** capture,
+        obtenue sur **son propre** réseau.
+      en: |
+        Before "cracking" anything, **verify** that the capture actually contains a handshake:
+        `aircrack-ng your-capture-01.cap` shows `(1 handshake)` next to the ESSID if the exchange is
+        complete. There is no point going further until it does.
+
+        Then you test the **strength of your own password** offline. Two approaches:
+
+        | Tool | Use | When |
+        | --- | --- | --- |
+        | `aircrack-ng` | CPU, direct `.cap` dictionary | quick test, small wordlist |
+        | `hashcat -m 22000` | GPU, `hc22000` format | realistic test, large wordlist |
+
+        If your password is in `rockyou.txt` or falls in minutes, it is **too weak**: change it. If it
+        survives a large dictionary, that is a good sign — but the real answer is still to **harden** the
+        network (next section). Reminder: you only test **your own** capture, taken on **your own** network.
+  - heading:
+      fr: "Durcir : WPA3, phrase de passe, WPS, segmentation"
+      en: "Hardening: WPA3, passphrase, WPS, segmentation"
+    body:
+      fr: |
+        Le TP démontre une faille de conception du WPA2-PSK : tout repose sur l'**entropie** du mot de
+        passe, et le craquage est **hors ligne** (indétectable, sans verrouillage). La défense :
+
+        - **Migrer vers WPA3-Personal (SAE)** : le mécanisme *Simultaneous Authentication of Equals* rend
+          l'attaque par dictionnaire hors ligne mathématiquement impossible, même si l'échange est capturé.
+        - **Phrase de passe longue et aléatoire** (≥ 20 caractères, hors dictionnaire) : c'est la défense
+          qui compte tant que vous restez en WPA2.
+        - **Désactiver le WPS** : son PIN à 8 chiffres contourne la phrase de passe et se force en heures.
+        - **Activer les PMF (802.11w)** : les trames de gestion protégées bloquent la désauthentification,
+          donc la capture forcée du handshake.
+        - **WPA3-Enterprise / 802.1X** pour un parc pro (identités individuelles, pas de clé partagée) et
+          **segmenter** (VLAN invités, IoT isolé) pour limiter la casse si une clé fuit.
+      en: |
+        The lab demonstrates a WPA2-PSK design flaw: everything rests on the password's **entropy**, and
+        cracking is **offline** (undetectable, no lockout). The defence:
+
+        - **Migrate to WPA3-Personal (SAE)**: the *Simultaneous Authentication of Equals* mechanism makes
+          the offline dictionary attack mathematically impossible, even if the exchange is captured.
+        - **Long, random passphrase** (≥ 20 characters, not in any dictionary): this is the defence that
+          matters as long as you stay on WPA2.
+        - **Disable WPS**: its 8-digit PIN bypasses the passphrase and is bruteforced in hours.
+        - **Enable PMF (802.11w)**: Protected Management Frames block deauthentication, hence the forced
+          capture of the handshake.
+        - **WPA3-Enterprise / 802.1X** for a professional fleet (individual identities, no shared key) and
+          **segment** (guest VLANs, isolated IoT) to limit the blast radius if a key ever leaks.
+
+examples:
+  - title:
+      fr: "Capturer le handshake de votre propre box"
+      en: "Capturing your own router's handshake"
+    file: capture_mine.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # 0. Only ever run this against YOUR OWN access point (MyLab-AP).
+      # 1. Stop processes that interfere, then enable monitor mode: wlan0 -> wlan0mon.
+      sudo airmon-ng check kill
+      sudo airmon-ng start wlan0
+
+      # 2. Survey networks and spot YOUR line; note its BSSID and channel, then Ctrl+C.
+      sudo airodump-ng wlan0mon
+
+      # 3. Lock onto YOUR channel (-c) and BSSID (--bssid), write to prefix "mylab".
+      sudo airodump-ng -c 6 --bssid AA:BB:CC:DD:EE:FF -w mylab wlan0mon
+
+      # 4. In a SECOND terminal, force ONE OF YOUR OWN devices to reconnect.
+      #    -0 3 = 3 deauth frames, -a = your AP, -c = YOUR OWN client (never a stranger).
+      sudo aireplay-ng -0 3 -a AA:BB:CC:DD:EE:FF -c DE:AD:BE:EF:00:01 wlan0mon
+    output: |
+       CH  6 ][ Elapsed: 24 s ][ WPA handshake: AA:BB:CC:DD:EE:FF
+
+       BSSID              STATION            PWR   Frames  Notes
+       AA:BB:CC:DD:EE:FF  DE:AD:BE:EF:00:01  -39   118     EAPOL (4/4)
+    note:
+      fr: "`WPA handshake` confirme la capture dans `mylab-01.cap`. On ne désauthentifie que **son propre** client (`DE:AD:BE:EF:00:01`), jamais l'appareil d'un tiers. Pensez à `airmon-ng stop wlan0mon` après."
+      en: "`WPA handshake` confirms the capture in `mylab-01.cap`. You only deauthenticate **your own** client (`DE:AD:BE:EF:00:01`), never a third party's device. Remember `airmon-ng stop wlan0mon` afterwards."
+  - title:
+      fr: "Vérifier que la capture contient un handshake"
+      en: "Verify the capture contains a handshake"
+    file: verify.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # Read the .cap and list the networks it saw. A complete 4-way handshake
+      # shows "(1 handshake)" next to the ESSID. If it says (0 handshake), the
+      # exchange is incomplete: re-capture (step 4 above) before going further.
+      aircrack-ng mylab-01.cap
+    output: |
+      #  BSSID              ESSID                     Encryption
+      1  AA:BB:CC:DD:EE:FF  MyLab-AP                  WPA (1 handshake)
+      Choosing first network as target.
+    note:
+      fr: "La mention `(1 handshake)` est la seule preuve fiable que la capture est exploitable. Sans elle, le test de mot de passe échouera faute de données."
+      en: "The `(1 handshake)` marker is the only reliable proof the capture is usable. Without it, the password test will fail for lack of data."
+  - title:
+      fr: "Tester la force de VOTRE mot de passe hors ligne"
+      en: "Test YOUR password strength offline"
+    file: test_strength.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # Quick CPU test: throw a wordlist at YOUR OWN capture. If your password is
+      # in rockyou.txt, it is far too weak and must be changed immediately.
+      aircrack-ng -w /usr/share/wordlists/rockyou.txt -e MyLab-AP mylab-01.cap
+
+      # Realistic GPU test with hashcat: convert the capture to the 22000 format,
+      # then run mode 22000 (WPA-PBKDF2-PMKID+EAPOL) against your wordlist.
+      hcxpcapngtool -o mylab.hc22000 mylab-01.cap
+      hashcat -m 22000 mylab.hc22000 /usr/share/wordlists/rockyou.txt
+    output: |
+      Aircrack-ng 1.7
+
+      [00:00:09] 18124/14344392 keys tested (2410.55 k/s)
+
+      KEY FOUND! [ summer2024 ]
+    note:
+      fr: "Ici le mot de passe `summer2024` tombe en quelques secondes : trop faible. Un objectif atteint en minutes signifie qu'il faut le remplacer par une phrase de passe longue et aléatoire — et idéalement passer en WPA3."
+      en: "Here the password `summer2024` falls in seconds: too weak. A result reached in minutes means it must be replaced by a long, random passphrase — and ideally move to WPA3."
+  - title:
+      fr: "Config de durcissement de votre AP de test (WPA3)"
+      en: "Hardening config for your test AP (WPA3)"
+    file: hostapd.conf
+    lang: ini
+    kind: secure
+    code: |
+      # /etc/hostapd/hostapd.conf - WPA3-Personal on YOUR OWN test AP.
+      interface=wlan0
+      ssid=MyLab-AP
+      channel=6
+
+      # WPA3-Personal uses SAE: offline dictionary attacks on the handshake fail.
+      wpa=2
+      wpa_key_mgmt=SAE
+      rsn_pairwise=CCMP
+
+      # Entropy is the real defence: long, random, not in any wordlist.
+      sae_password=correct-horse-battery-staple-9F3xQ!7z
+
+      # Protected Management Frames (802.11w) REQUIRED: blocks deauth -> no forced handshake capture.
+      ieee80211w=2
+
+      # WPS left OFF (no wps_state line): its 8-digit PIN would bypass the passphrase.
+    note:
+      fr: "SAE + PMF obligatoires neutralisent à la fois le craquage hors ligne et la désauthentification qui le déclenche. Le WPS reste désactivé. En parc pro, remplacez la clé partagée par du **802.1X** (WPA3-Enterprise)."
+      en: "SAE + required PMF neutralise both offline cracking and the deauthentication that triggers it. WPS stays off. On a professional fleet, replace the shared key with **802.1X** (WPA3-Enterprise)."
+
+mistake:
+  fr: |
+    **Croire qu'un « bon » WPA2-PSK est suffisant, et tester le réseau d'autrui.** Deux erreurs graves.
+    D'abord, le craquage étant **hors ligne**, aucun verrouillage de la box ne protège : seule une phrase
+    de passe longue et aléatoire (ou le WPA3) tient. Un mot de passe « compliqué » mais présent dans un
+    dictionnaire tombe en secondes. Ensuite, capturer le handshake ou désauthentifier les appareils d'un
+    **tiers** est une interception et une attaque actives — un délit. On ne teste que **sa propre** box, ou
+    un périmètre **autorisé par écrit**.
+  en: |
+    **Believing a "good" WPA2-PSK is enough, and testing someone else's network.** Two serious mistakes.
+    First, because cracking is **offline**, no router lockout protects you: only a long, random passphrase
+    (or WPA3) holds. A "complicated" password that still appears in a dictionary falls in seconds. Second,
+    capturing the handshake or deauthenticating a **third party's** devices is active interception and an
+    active attack — a crime. You test only **your own** router, or a scope **authorised in writing**.
+
+bestPractice:
+  fr: |
+    - **Passez en WPA3-Personal (SAE)** : il rend l'attaque par dictionnaire hors ligne impossible.
+    - **Phrase de passe ≥ 20 caractères, aléatoire**, absente de tout dictionnaire (tant que vous êtes en WPA2).
+    - **Désactivez le WPS** : son PIN contourne la phrase de passe.
+    - **Activez les PMF (802.11w)** pour bloquer la désauthentification et donc la capture forcée.
+    - **WPA3-Enterprise / 802.1X** pour un parc pro, et **segmentez** (VLAN invités, IoT isolé).
+    - **Ne testez que votre propre réseau** ou un périmètre autorisé par écrit, et remettez la carte en mode normal après.
+  en: |
+    - **Move to WPA3-Personal (SAE)**: it makes the offline dictionary attack impossible.
+    - **Passphrase ≥ 20 characters, random**, absent from any dictionary (as long as you stay on WPA2).
+    - **Disable WPS**: its PIN bypasses the passphrase.
+    - **Enable PMF (802.11w)** to block deauthentication and therefore forced capture.
+    - **WPA3-Enterprise / 802.1X** for a professional fleet, and **segment** (guest VLANs, isolated IoT).
+    - **Test only your own network** or a scope authorised in writing, and restore the card to normal mode afterwards.
+
+exercise:
+  statement:
+    fr: |
+      Sur **votre propre** box de test `MyLab-AP` (BSSID `AA:BB:CC:DD:EE:FF`, canal 6), votre carte étant
+      déjà en mode moniteur sous `wlan0mon` :
+
+      1. Écrivez la commande pour capturer le handshake sous le préfixe `audit`, et dites comment le
+         déclencher **sans** attaquer un appareil tiers.
+      2. Écrivez la commande qui **vérifie** que la capture contient bien un handshake.
+      3. Listez **quatre** mesures de durcissement à appliquer ensuite.
+    en: |
+      On **your own** test router `MyLab-AP` (BSSID `AA:BB:CC:DD:EE:FF`, channel 6), with your card already
+      in monitor mode as `wlan0mon`:
+
+      1. Write the command to capture the handshake under the prefix `audit`, and say how to trigger it
+         **without** attacking a third-party device.
+      2. Write the command that **verifies** the capture actually contains a handshake.
+      3. List **four** hardening measures to apply next.
+  solution:
+    file: solution.sh
+    lang: bash
+    code: |
+      # 1. Capture: lock onto YOUR channel and BSSID, write to prefix "audit".
+      sudo airodump-ng -c 6 --bssid AA:BB:CC:DD:EE:FF -w audit wlan0mon
+      #    Trigger WITHOUT attacking anyone: toggle the Wi-Fi off/on on one of
+      #    YOUR OWN devices so it reconnects and replays the 4-way handshake.
+
+      # 2. Verify: a complete capture shows "(1 handshake)" next to the ESSID.
+      aircrack-ng audit-01.cap
+
+      # 3. Harden next:
+      #    - Migrate to WPA3-Personal (SAE) -> offline cracking becomes impossible.
+      #    - Set a long (>=20 chars) random passphrase, not in any wordlist.
+      #    - Disable WPS (its 8-digit PIN bypasses the passphrase).
+      #    - Enable PMF (802.11w) to block deauth, and segment guest/IoT devices.
+    note:
+      fr: "On ne cible que sa propre box et on provoque le handshake en reconnectant **son propre** appareil. La vérification `(1 handshake)` conditionne tout test ultérieur ; la vraie réponse est le durcissement (WPA3 en tête)."
+      en: "You target only your own router and trigger the handshake by reconnecting **your own** device. The `(1 handshake)` check gates any later test; the real answer is hardening (WPA3 first)."
+
+quiz:
+  - q:
+      fr: "Que contient le 4-way handshake WPA2 capturé ?"
+      en: "What does the captured WPA2 4-way handshake contain?"
+    options:
+      fr:
+        - "Le mot de passe du Wi-Fi en clair"
+        - "La clé AES complète, directement utilisable"
+        - "Un MIC calculé à partir du mot de passe, testable hors ligne"
+        - "Rien d'exploitable sans accès physique à la box"
+      en:
+        - "The Wi-Fi password in clear text"
+        - "The full AES key, directly usable"
+        - "A MIC computed from the password, testable offline"
+        - "Nothing usable without physical access to the router"
+    answer: 2
+    why:
+      fr: "Le mot de passe n'est jamais transmis en clair ; le MIC, dérivé du mot de passe et des nonces, permet de tester des candidats hors ligne."
+      en: "The password is never sent in clear text; the MIC, derived from the password and the nonces, lets you test candidates offline."
+  - q:
+      fr: "Sur quel réseau avez-vous le droit de capturer un handshake dans ce TP ?"
+      en: "On which network are you allowed to capture a handshake in this lab?"
+    options:
+      fr:
+        - "Votre propre box, ou un périmètre autorisé par écrit"
+        - "N'importe quel réseau WPA2 à portée"
+        - "Le réseau du voisin, si son signal est fort"
+        - "Un réseau public (café, aéroport)"
+      en:
+        - "Your own router, or a scope authorised in writing"
+        - "Any WPA2 network in range"
+        - "The neighbour's network, if its signal is strong"
+        - "A public network (café, airport)"
+    answer: 0
+    why:
+      fr: "Capturer le handshake d'autrui est une interception illégale ; on ne teste que sa propre box ou un périmètre autorisé par écrit."
+      en: "Capturing someone else's handshake is illegal interception; you only test your own router or a scope authorised in writing."
+  - q:
+      fr: "Comment vérifier qu'une capture `.cap` contient bien un handshake ?"
+      en: "How do you verify that a `.cap` capture actually contains a handshake?"
+    options:
+      fr:
+        - "En comptant les octets du fichier"
+        - "En relançant airmon-ng"
+        - "En changeant de canal"
+        - "`aircrack-ng fichier.cap` affiche `(1 handshake)`"
+      en:
+        - "By counting the file's bytes"
+        - "By restarting airmon-ng"
+        - "By changing channel"
+        - "`aircrack-ng file.cap` shows `(1 handshake)`"
+    answer: 3
+    why:
+      fr: "`aircrack-ng` liste les réseaux vus et indique `(1 handshake)` à côté de l'ESSID lorsque l'échange est complet."
+      en: "`aircrack-ng` lists the networks it saw and marks `(1 handshake)` next to the ESSID when the exchange is complete."
+  - q:
+      fr: "Quelle mesure rend l'attaque par dictionnaire hors ligne mathématiquement impossible ?"
+      en: "Which measure makes the offline dictionary attack mathematically impossible?"
+    options:
+      fr:
+        - "Masquer le SSID du réseau"
+        - "Migrer vers WPA3-Personal (SAE)"
+        - "Filtrer les adresses MAC"
+        - "Réduire la puissance d'émission"
+      en:
+        - "Hiding the network SSID"
+        - "Migrating to WPA3-Personal (SAE)"
+        - "Filtering MAC addresses"
+        - "Lowering the transmit power"
+    answer: 1
+    why:
+      fr: "Le mécanisme SAE du WPA3 empêche de tester des mots de passe hors ligne, même si le handshake est capturé ; masquer le SSID ou filtrer les MAC n'y change rien."
+      en: "WPA3's SAE mechanism prevents offline password testing even if the handshake is captured; hiding the SSID or filtering MACs does nothing against it."
+  - q:
+      fr: "Pourquoi activer les PMF (802.11w) sur votre réseau ?"
+      en: "Why enable PMF (802.11w) on your network?"
+    options:
+      fr:
+        - "Pour augmenter la portée du Wi-Fi"
+        - "Pour chiffrer plus vite les données"
+        - "Pour bloquer la désauthentification, qui sert à forcer la capture"
+        - "Pour désactiver automatiquement le WPS"
+      en:
+        - "To increase Wi-Fi range"
+        - "To encrypt data faster"
+        - "To block deauthentication, which is used to force the capture"
+        - "To automatically disable WPS"
+    answer: 2
+    why:
+      fr: "Les trames de gestion protégées (802.11w) empêchent la désauthentification, donc la reconnexion forcée qui déclenche la capture du handshake."
+      en: "Protected Management Frames (802.11w) prevent deauthentication, hence the forced reconnection that triggers the handshake capture."

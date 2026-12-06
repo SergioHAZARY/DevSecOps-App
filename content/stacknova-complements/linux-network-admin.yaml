@@ -1,0 +1,497 @@
+description:
+  fr: "Maîtriser les commandes Linux d'administration réseau (ip, ping, ss, dig, curl, ufw) et leur usage défensif : repérer les ports ouverts et les connexions suspectes."
+  en: "Master the Linux network administration commands (ip, ping, ss, dig, curl, ufw) and their defensive use: spotting open ports and suspicious connections."
+duration: 30
+
+intro:
+  fr: |
+    Administrer un serveur Linux sans savoir lire son réseau, c'est conduire les yeux fermés. Quelques commandes
+    suffisent pour répondre aux questions essentielles : *quelle est mon adresse IP ? la machine répond-elle ?
+    quels ports écoutent le réseau ? qui se connecte à moi ?* Ces mêmes commandes sont aussi les premiers outils
+    d'un défenseur : un port inattendu ou une connexion sortante vers une adresse inconnue est souvent le premier
+    signe d'une compromission.
+
+    Imaginez votre serveur comme un immeuble. L'adresse IP est son adresse postale, les **ports** sont ses portes,
+    et chaque porte ouverte est une entrée possible. Faire le tour des portes ouvertes (`ss -tulpn`), c'est
+    exactement la ronde de sécurité d'un gardien.
+
+    Dans cette leçon, vous apprendrez à configurer et diagnostiquer le réseau avec `ip`, `ping`, `traceroute`,
+    `ss`, `dig`, `curl` et `wget`, à gérer les services réseau avec `systemctl`, et à poser un pare-feu de base
+    avec `ufw` et `iptables`. Chaque commande est présentée avec son **angle sécurité**.
+  en: |
+    Administering a Linux server without knowing how to read its network is like driving blindfolded. A handful
+    of commands answer the essential questions: *what is my IP address? does the host respond? which ports listen
+    on the network? who is connecting to me?* Those same commands are also a defender's first tools: an unexpected
+    port or an outbound connection to an unknown address is often the first sign of a compromise.
+
+    Picture your server as a building. The IP address is its postal address, the **ports** are its doors, and
+    every open door is a possible way in. Walking the open doors (`ss -tulpn`) is exactly the security round a
+    guard makes.
+
+    In this lesson you will learn to configure and diagnose the network with `ip`, `ping`, `traceroute`, `ss`,
+    `dig`, `curl` and `wget`, to manage network services with `systemctl`, and to set up a basic firewall with
+    `ufw` and `iptables`. Each command is presented with its **security angle**.
+
+sections:
+  - heading:
+      fr: "Configurer et diagnostiquer : ip, ping, traceroute, DNS"
+      en: "Configure and diagnose: ip, ping, traceroute, DNS"
+    body:
+      fr: |
+        La commande `ip` (du paquet `iproute2`) remplace l'ancienne `ifconfig`. Elle montre les interfaces et
+        leurs adresses, la table de routage et la table ARP :
+
+        ```bash
+        ip addr show        # interfaces et adresses IP (ip a en abrégé)
+        ip route            # passerelle par défaut et routes
+        ```
+
+        Pour tester la connectivité, on procède **de la couche basse vers l'application** : l'interface est-elle
+        active, ai-je une passerelle, puis-je joindre une IP, puis un nom ?
+
+        ```bash
+        ping -c 4 8.8.8.8          # l'IP répond-elle ? (4 paquets)
+        traceroute 8.8.8.8         # quels routeurs sont traversés ?
+        ```
+
+        Enfin la **résolution DNS** traduit un nom en adresse. `dig` donne le détail, `nslookup` fait simple :
+
+        ```bash
+        dig example.com +short     # adresse IP associée au nom
+        dig -x 192.0.2.10          # résolution inverse (IP vers nom)
+        ```
+
+        Côté sécurité, un `dig -x` sur une IP de connexion suspecte aide à l'identifier, et une résolution DNS qui
+        pointe vers un domaine inconnu peut révéler un détournement de trafic.
+      en: |
+        The `ip` command (from the `iproute2` package) replaces the old `ifconfig`. It shows interfaces and their
+        addresses, the routing table and the ARP table:
+
+        ```bash
+        ip addr show        # interfaces and IP addresses (short form: ip a)
+        ip route            # default gateway and routes
+        ```
+
+        To test connectivity, you go **from the lower layer up to the application**: is the interface up, do I have
+        a gateway, can I reach an IP, then a name?
+
+        ```bash
+        ping -c 4 8.8.8.8          # does the IP respond? (4 packets)
+        traceroute 8.8.8.8         # which routers are crossed?
+        ```
+
+        Finally **DNS resolution** turns a name into an address. `dig` gives the detail, `nslookup` keeps it simple:
+
+        ```bash
+        dig example.com +short     # IP address bound to the name
+        dig -x 192.0.2.10          # reverse lookup (IP to name)
+        ```
+
+        On the security side, a `dig -x` on a suspicious connection IP helps identify it, and a DNS answer pointing
+        to an unknown domain can reveal traffic hijacking.
+  - heading:
+      fr: "Ports, connexions et sockets : l'audit ss -tulpn"
+      en: "Ports, connections and sockets: the ss -tulpn audit"
+    body:
+      fr: |
+        Chaque **port en écoute** est une porte ouverte sur le réseau. L'outil moderne est `ss` (socket
+        statistics), qui remplace `netstat` (déprécié). La combinaison à retenir est `ss -tulpn` :
+
+        - `-t` TCP, `-u` UDP, `-l` sockets en **écoute** (listening)
+        - `-p` le **processus** propriétaire (nécessite `sudo`)
+        - `-n` sorties **numériques** (pas de résolution lente des noms)
+
+        ```bash
+        sudo ss -tulpn             # tout ce qui écoute, avec le processus
+        ```
+
+        L'angle défensif est central : on compare la liste trouvée à ce qui *devrait* écouter. Un service lié à
+        `0.0.0.0` est exposé à tout le réseau ; une base de données (3306 MySQL, 5432 PostgreSQL, 6379 Redis)
+        exposée ainsi est une anomalie grave. Un port inconnu lié à un processus au nom suspect est un signe
+        possible de porte dérobée.
+
+        | Commande | Rôle | Angle sécurité |
+        |---|---|---|
+        | `ss -tulpn` | ports en écoute + processus | repérer un service exposé ou inconnu |
+        | `ss -tn state established` | connexions établies | détecter une exfiltration sortante |
+        | `netstat -tuln` | ancienne version de `ss` | encore vue, mais dépréciée |
+        | `lsof -i :80` | quel processus tient un port | identifier le propriétaire d'un port |
+      en: |
+        Each **listening port** is an open door on the network. The modern tool is `ss` (socket statistics), which
+        replaces `netstat` (deprecated). The combination to remember is `ss -tulpn`:
+
+        - `-t` TCP, `-u` UDP, `-l` sockets that are **listening**
+        - `-p` the owning **process** (needs `sudo`)
+        - `-n` **numeric** output (no slow name resolution)
+
+        ```bash
+        sudo ss -tulpn             # everything that listens, with the process
+        ```
+
+        The defensive angle is central: you compare the list found against what *should* listen. A service bound
+        to `0.0.0.0` is exposed to the whole network; a database (3306 MySQL, 5432 PostgreSQL, 6379 Redis) exposed
+        that way is a serious anomaly. An unknown port bound to a suspiciously named process is a possible sign of
+        a backdoor.
+
+        | Command | Purpose | Security angle |
+        |---|---|---|
+        | `ss -tulpn` | listening ports + process | spot an exposed or unknown service |
+        | `ss -tn state established` | established connections | detect outbound exfiltration |
+        | `netstat -tuln` | legacy version of `ss` | still seen, but deprecated |
+        | `lsof -i :80` | which process holds a port | identify a port's owner |
+  - heading:
+      fr: "Services réseau et pare-feu : systemctl, ufw, iptables"
+      en: "Network services and firewall: systemctl, ufw, iptables"
+    body:
+      fr: |
+        Les services réseau (SSH, Nginx, PostgreSQL) sont gérés par **systemd** via `systemctl`. On vérifie l'état,
+        on démarre, et on contrôle le démarrage automatique :
+
+        ```bash
+        sudo systemctl status ssh      # le service tourne-t-il ?
+        sudo systemctl restart nginx   # redémarrer après un changement
+        systemctl list-units --type=service   # services actifs
+        ```
+
+        Désactiver (`disable`) un service inutile est une mesure de sécurité simple : moins de services, moins de
+        portes. Le **pare-feu** complète cela en filtrant qui peut atteindre ces ports. `ufw` est la surcouche
+        simple d'Ubuntu ; `iptables`/`nftables` est le moteur sous-jacent.
+
+        ```bash
+        sudo ufw allow 22/tcp          # autoriser SSH AVANT d'activer
+        sudo ufw enable                # activer le pare-feu
+        sudo ufw status verbose        # voir les règles actives
+        ```
+
+        **Règle d'or** : sur un serveur distant, autorisez toujours le port SSH (22) **avant** d'activer le
+        pare-feu, sinon vous perdez l'accès. Un pare-feu bien posé réduit la surface d'attaque : seuls les ports
+        strictement nécessaires sont joignables depuis l'extérieur, les autres sont bloqués par défaut.
+      en: |
+        Network services (SSH, Nginx, PostgreSQL) are managed by **systemd** through `systemctl`. You check the
+        state, start them, and control automatic startup:
+
+        ```bash
+        sudo systemctl status ssh      # is the service running?
+        sudo systemctl restart nginx   # restart after a change
+        systemctl list-units --type=service   # active services
+        ```
+
+        Disabling (`disable`) an unneeded service is a simple security measure: fewer services, fewer doors. The
+        **firewall** completes this by filtering who can reach those ports. `ufw` is Ubuntu's simple front end;
+        `iptables`/`nftables` is the engine underneath.
+
+        ```bash
+        sudo ufw allow 22/tcp          # allow SSH BEFORE enabling
+        sudo ufw enable                # turn the firewall on
+        sudo ufw status verbose        # see the active rules
+        ```
+
+        **Golden rule**: on a remote server, always allow the SSH port (22) **before** enabling the firewall, or
+        you lose access. A well-set firewall shrinks the attack surface: only strictly needed ports are reachable
+        from outside, everything else is blocked by default.
+
+examples:
+  - title:
+      fr: "Diagnostic de connectivité, couche par couche"
+      en: "Connectivity diagnosis, layer by layer"
+    file: diagnose.sh
+    lang: bash
+    kind: neutral
+    code: |
+      #!/usr/bin/env bash
+      # Walk the network stack from the bottom up to find where it breaks.
+      set -euo pipefail
+
+      echo "== 1. Interface and IP =="
+      ip -brief addr show        # -brief = one compact line per interface
+
+      echo "== 2. Default gateway =="
+      ip route | grep default || echo "No default gateway!"
+
+      echo "== 3. Reach the gateway, then the Internet by IP =="
+      ping -c 2 8.8.8.8          # if this fails, it is a routing/link issue
+
+      echo "== 4. DNS resolution (name -> IP) =="
+      # If ping 8.8.8.8 works but a name does not, the problem is DNS only.
+      dig example.com +short
+    output: |
+      == 1. Interface and IP ==
+      lo               UNKNOWN        127.0.0.1/8
+      eth0             UP             192.0.2.25/24
+      == 2. Default gateway ==
+      default via 192.0.2.1 dev eth0
+      == 3. Reach the gateway, then the Internet by IP ==
+      2 packets transmitted, 2 received, 0% packet loss
+      == 4. DNS resolution (name -> IP) ==
+      93.184.216.34
+    note:
+      fr: "On monte couche par couche : interface, passerelle, IP, puis DNS. Si le `ping 8.8.8.8` passe mais que `dig` échoue, le problème est **uniquement** le DNS, pas la connectivité."
+      en: "You climb layer by layer: interface, gateway, IP, then DNS. If `ping 8.8.8.8` works but `dig` fails, the problem is **only** DNS, not connectivity."
+
+  - title:
+      fr: "Audit défensif : qu'est-ce qui écoute sur ma machine ?"
+      en: "Defensive audit: what is listening on my machine?"
+    file: whats-listening.sh
+    lang: bash
+    kind: secure
+    code: |
+      #!/usr/bin/env bash
+      # Security round: list every listening socket, flag the exposed ones.
+      set -euo pipefail
+
+      echo "== All listening sockets (TCP/UDP) with owning process =="
+      sudo ss -tulpn
+
+      echo
+      echo "== Services exposed on ALL interfaces (0.0.0.0 or [::]) =="
+      # Column 5 is the local address:port; keep only wildcard binds.
+      sudo ss -tulnH |
+          awk '$5 ~ /^(0\.0\.0\.0|\[::\]|\*):/ { print $1, $5 }' |
+          sort -u
+    output: |
+      == All listening sockets (TCP/UDP) with owning process ==
+      Netid State  Local Address:Port  Process
+      tcp   LISTEN 0.0.0.0:22          users:(("sshd",pid=701,fd=3))
+      tcp   LISTEN 127.0.0.1:5432      users:(("postgres",pid=812,fd=5))
+      tcp   LISTEN 0.0.0.0:6379        users:(("redis-server",pid=934,fd=6))
+      == Services exposed on ALL interfaces (0.0.0.0 or [::]) ==
+      tcp 0.0.0.0:22
+      tcp 0.0.0.0:6379
+    note:
+      fr: "SSH (22) exposé est normal ; PostgreSQL n'écoute que sur `127.0.0.1`, c'est bien. Mais **Redis (6379) exposé sur `0.0.0.0`** est une faille grave : une base sans mot de passe accessible depuis tout le réseau. À lier à `127.0.0.1` ou à filtrer au pare-feu."
+      en: "Exposed SSH (22) is normal; PostgreSQL listens only on `127.0.0.1`, which is good. But **Redis (6379) exposed on `0.0.0.0`** is a serious flaw: a passwordless database reachable from the whole network. Bind it to `127.0.0.1` or filter it at the firewall."
+
+  - title:
+      fr: "Pare-feu de base avec ufw"
+      en: "Basic firewall with ufw"
+    file: setup-firewall.sh
+    lang: bash
+    kind: secure
+    code: |
+      #!/usr/bin/env bash
+      # Minimal, safe firewall for a web server. Order matters.
+      set -euo pipefail
+
+      # 1. Default stance: block incoming, allow outgoing.
+      sudo ufw default deny incoming
+      sudo ufw default allow outgoing
+
+      # 2. Allow SSH FIRST, or enabling ufw locks you out of a remote box.
+      sudo ufw allow 22/tcp
+
+      # 3. Allow the web ports this server actually needs.
+      sudo ufw allow 80/tcp
+      sudo ufw allow 443/tcp
+
+      # 4. Turn it on and show the result.
+      sudo ufw --force enable
+      sudo ufw status verbose
+    output: |
+      Status: active
+      Logging: on (low)
+      Default: deny (incoming), allow (outgoing)
+
+      To                         Action      From
+      --                         ------      ----
+      22/tcp                     ALLOW IN    Anywhere
+      80/tcp                     ALLOW IN    Anywhere
+      443/tcp                    ALLOW IN    Anywhere
+    note:
+      fr: "La posture par défaut `deny incoming` bloque tout ce qui n'est pas explicitement autorisé. On ouvre SSH **en premier** : activer `ufw` sans règle SSH coupe la connexion distante. Seuls 22, 80 et 443 restent joignables."
+      en: "The default `deny incoming` stance blocks everything not explicitly allowed. SSH is opened **first**: enabling `ufw` with no SSH rule cuts the remote connection. Only 22, 80 and 443 stay reachable."
+
+  - title:
+      fr: "iptables et connexions sortantes suspectes"
+      en: "iptables and suspicious outbound connections"
+    file: inspect.sh
+    lang: bash
+    kind: neutral
+    code: |
+      #!/usr/bin/env bash
+      # Read firewall rules and hunt for suspicious ESTABLISHED connections.
+      set -euo pipefail
+
+      echo "== Current iptables rules (numeric, with counters) =="
+      sudo iptables -L -n -v
+
+      echo
+      echo "== Established outbound connections, by remote address =="
+      # An unexpected outbound link may be data exfiltration or a C2 beacon.
+      ss -tnH state established |
+          awk '{ print $4, "->", $5 }' |
+          sort -u
+    output: |
+      == Current iptables rules (numeric, with counters) ==
+      Chain INPUT (policy DROP 0 packets, 0 bytes)
+       pkts bytes target  prot opt in  out source     destination
+         42  3360 ACCEPT  tcp  --  *   *   0.0.0.0/0  0.0.0.0/0  tcp dpt:22
+      == Established outbound connections, by remote address ==
+      192.0.2.25:51324 -> 198.51.100.7:443
+      192.0.2.25:51330 -> 203.0.113.66:4444
+    note:
+      fr: "La connexion sortante vers le port **4444** (port classique d'un reverse shell Metasploit) est une alerte directe : à investiguer avec `ss -tnp` pour trouver le processus, puis `dig -x 203.0.113.66` pour identifier la destination."
+      en: "The outbound connection to port **4444** (a classic Metasploit reverse-shell port) is a direct alert: investigate with `ss -tnp` to find the process, then `dig -x 203.0.113.66` to identify the destination."
+
+mistake:
+  fr: |
+    **Activer un pare-feu sur un serveur distant sans autoriser SSH d'abord — et croire que `netstat` suffit encore.**
+
+    Lancer `ufw enable` (ou poser une politique `iptables ... DROP`) sans règle pour le port 22 coupe instantanément
+    votre propre session SSH : vous perdez l'accès au serveur, parfois définitivement si vous n'avez pas de console
+    de secours. Autorisez **toujours** SSH avant d'activer le filtrage, et testez vos règles avec une seconde session
+    ouverte. Autre piège : se reposer sur `netstat`, déprécié et parfois absent, au lieu de `ss` qui est l'outil actuel.
+  en: |
+    **Enabling a firewall on a remote server without allowing SSH first — and still trusting `netstat`.**
+
+    Running `ufw enable` (or applying an `iptables ... DROP` policy) with no rule for port 22 instantly cuts your own
+    SSH session: you lose access to the server, sometimes for good if you have no rescue console. **Always** allow
+    SSH before enabling filtering, and test your rules with a second session open. Another trap: relying on `netstat`,
+    which is deprecated and sometimes missing, instead of `ss`, the current tool.
+
+bestPractice:
+  fr: |
+    - **Diagnostiquez de bas en haut** : interface (`ip a`), passerelle (`ip route`), IP (`ping`), puis DNS (`dig`).
+    - **Auditez l'écoute régulièrement** avec `sudo ss -tulpn` et comparez à une liste de référence.
+    - **Liez les services internes à `127.0.0.1`**, jamais à `0.0.0.0`, sauf besoin explicite.
+    - **Posez un pare-feu par défaut `deny incoming`** et ouvrez SSH en premier.
+    - **Surveillez les connexions sortantes** (`ss -tn state established`) : une destination inconnue est suspecte.
+    - **Préférez `ss` à `netstat`** et désactivez les services inutiles pour réduire la surface d'attaque.
+  en: |
+    - **Diagnose bottom-up**: interface (`ip a`), gateway (`ip route`), IP (`ping`), then DNS (`dig`).
+    - **Audit what listens regularly** with `sudo ss -tulpn` and compare against a baseline.
+    - **Bind internal services to `127.0.0.1`**, never to `0.0.0.0`, unless there is an explicit need.
+    - **Set a default `deny incoming` firewall** and open SSH first.
+    - **Watch outbound connections** (`ss -tn state established`): an unknown destination is suspicious.
+    - **Prefer `ss` over `netstat`** and disable unused services to shrink the attack surface.
+
+exercise:
+  statement:
+    fr: |
+      Un collègue signale que le service web de son serveur Ubuntu « ne répond plus » depuis l'extérieur, alors que
+      le processus Nginx tourne bien. Vous vous connectez en SSH et constatez que `curl http://localhost` fonctionne
+      en local.
+
+      Écrivez une courte séquence de commandes qui, dans l'ordre :
+
+      1. vérifie que Nginx **écoute** bien et sur quelle adresse (ports 80/443) ;
+      2. vérifie l'état du **pare-feu** `ufw` et les ports autorisés ;
+      3. ouvre le port 80 au pare-feu si besoin.
+
+      Expliquez en une phrase la cause la plus probable.
+    en: |
+      A colleague reports that the web service on their Ubuntu server "no longer responds" from outside, even though
+      the Nginx process is running. You SSH in and see that `curl http://localhost` works locally.
+
+      Write a short sequence of commands that, in order:
+
+      1. checks that Nginx is **listening** and on which address (ports 80/443);
+      2. checks the **firewall** (`ufw`) state and the allowed ports;
+      3. opens port 80 at the firewall if needed.
+
+      Explain the most likely cause in one sentence.
+  solution:
+    file: fix-web.sh
+    lang: bash
+    code: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      # 1. Is Nginx listening, and on which address?
+      #    0.0.0.0:80 = reachable from outside; 127.0.0.1:80 = local only.
+      sudo ss -tulpn | grep -E ':(80|443)\b'
+
+      # 2. Firewall state and allowed ports.
+      sudo ufw status verbose
+
+      # 3. If port 80 is NOT in the allowed list, open it.
+      sudo ufw allow 80/tcp
+
+      # Most likely cause: Nginx listens fine, but ufw blocks inbound port 80,
+      # so localhost works while external clients are dropped by the firewall.
+    note:
+      fr: "`curl http://localhost` qui marche prouve que Nginx tourne : le trafic externe est donc filtré. La cause la plus probable est un pare-feu qui bloque le port 80 entrant. `ss` confirme l'écoute, `ufw status` révèle la règle manquante."
+      en: "`curl http://localhost` working proves Nginx runs: external traffic is therefore filtered. The most likely cause is a firewall blocking inbound port 80. `ss` confirms it listens, `ufw status` reveals the missing rule."
+
+quiz:
+  - q:
+      fr: "Quelle commande moderne remplace `ifconfig` pour afficher les interfaces et adresses IP ?"
+      en: "Which modern command replaces `ifconfig` to show interfaces and IP addresses?"
+    options:
+      fr: ["`ss addr`", "`netstat -i`", "`ip addr show`", "`route -n`"]
+      en: ["`ss addr`", "`netstat -i`", "`ip addr show`", "`route -n`"]
+    answer: 2
+    why:
+      fr: "`ip addr show` (abrégé `ip a`), du paquet `iproute2`, remplace `ifconfig` du vieux paquet `net-tools`."
+      en: "`ip addr show` (short `ip a`), from the `iproute2` package, replaces `ifconfig` from the old `net-tools` package."
+  - q:
+      fr: "Dans `ss -tulpn`, à quoi sert l'option `-l` ?"
+      en: "In `ss -tulpn`, what is the `-l` option for?"
+    options:
+      fr:
+        - "N'afficher que les sockets en écoute (listening)"
+        - "Afficher les logs du noyau"
+        - "Limiter la sortie à une ligne"
+        - "Résoudre les noms d'hôtes"
+      en:
+        - "Show only listening sockets"
+        - "Show kernel logs"
+        - "Limit output to one line"
+        - "Resolve host names"
+    answer: 0
+    why:
+      fr: "`-l` filtre sur les sockets en **écoute**. Avec `-t` (TCP), `-u` (UDP), `-p` (processus) et `-n` (numérique), on obtient l'audit complet des ports ouverts."
+      en: "`-l` filters on **listening** sockets. With `-t` (TCP), `-u` (UDP), `-p` (process) and `-n` (numeric), you get the full open-ports audit."
+  - q:
+      fr: "Vous voyez `6379` lié à `0.0.0.0` dans `ss -tulpn`. Pourquoi est-ce une alerte ?"
+      en: "You see `6379` bound to `0.0.0.0` in `ss -tulpn`. Why is that an alert?"
+    options:
+      fr:
+        - "C'est le port SSH, il ne doit jamais écouter"
+        - "Le port 6379 est réservé au noyau"
+        - "`0.0.0.0` signifie que le port est fermé"
+        - "Une base Redis est exposée à tout le réseau, souvent sans mot de passe"
+      en:
+        - "It is the SSH port, it must never listen"
+        - "Port 6379 is reserved for the kernel"
+        - "`0.0.0.0` means the port is closed"
+        - "A Redis database is exposed to the whole network, often with no password"
+    answer: 3
+    why:
+      fr: "6379 est le port de Redis. Lié à `0.0.0.0`, il est joignable depuis tout le réseau ; Redis étant souvent sans authentification, c'est une fuite de données directe. À lier à `127.0.0.1`."
+      en: "6379 is Redis's port. Bound to `0.0.0.0` it is reachable from the whole network; since Redis is often unauthenticated, it is a direct data leak. Bind it to `127.0.0.1`."
+  - q:
+      fr: "Sur un serveur distant, quel est le réflexe avant d'exécuter `sudo ufw enable` ?"
+      en: "On a remote server, what is the reflex before running `sudo ufw enable`?"
+    options:
+      fr:
+        - "Redémarrer la machine"
+        - "Autoriser le port SSH (22) pour ne pas perdre l'accès"
+        - "Désactiver le DNS"
+        - "Vider la table ARP"
+      en:
+        - "Reboot the machine"
+        - "Allow the SSH port (22) so you do not lose access"
+        - "Disable DNS"
+        - "Flush the ARP table"
+    answer: 1
+    why:
+      fr: "Activer le pare-feu sans règle pour le port 22 coupe immédiatement votre session SSH. On fait toujours `sudo ufw allow 22/tcp` avant `enable`."
+      en: "Enabling the firewall with no rule for port 22 instantly cuts your SSH session. Always run `sudo ufw allow 22/tcp` before `enable`."
+  - q:
+      fr: "Si `ping 8.8.8.8` réussit mais `dig example.com` échoue, quel est le problème ?"
+      en: "If `ping 8.8.8.8` succeeds but `dig example.com` fails, what is the problem?"
+    options:
+      fr:
+        - "La carte réseau est débranchée"
+        - "Il n'y a pas de passerelle par défaut"
+        - "La résolution DNS, pas la connectivité IP"
+        - "Le pare-feu bloque tout le trafic sortant"
+      en:
+        - "The network card is unplugged"
+        - "There is no default gateway"
+        - "DNS resolution, not IP connectivity"
+        - "The firewall blocks all outbound traffic"
+    answer: 2
+    why:
+      fr: "Joindre une IP prouve que la connectivité réseau fonctionne. Si seul le nom échoue, c'est la résolution DNS qui est en cause (serveur DNS injoignable ou `/etc/resolv.conf` erroné)."
+      en: "Reaching an IP proves network connectivity works. If only the name fails, DNS resolution is at fault (unreachable DNS server or a wrong `/etc/resolv.conf`)."
