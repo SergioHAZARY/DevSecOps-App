@@ -8,6 +8,8 @@ Worker adds the key. Users then get the AI with **no key entry**.
 
 ## Deploy (once, ~5 minutes, free tier)
 
+### macOS / Linux (bash)
+
 ```bash
 npm install -g wrangler
 wrangler login
@@ -24,6 +26,27 @@ wrangler secret put OPENAI_API_KEY      # paste your sk-... key when prompted
 
 wrangler deploy        # prints https://devsecops-ai-proxy.<you>.workers.dev
 ```
+
+### Windows (PowerShell) — one command per line, no `&&`
+
+```powershell
+npm install -g wrangler
+wrangler login
+cd $HOME
+mkdir ai-proxy
+cd ai-proxy
+Copy-Item "G:\DevSecOps\app\serverless\ai-proxy.js" .\src.js
+@"
+name = "devsecops-ai-proxy"
+main = "src.js"
+compatibility_date = "2024-11-01"
+"@ | Out-File -Encoding utf8 wrangler.toml
+wrangler secret put OPENAI_API_KEY
+wrangler deploy
+```
+
+> In Windows PowerShell, `&&` is not a valid separator — run each line on its own.
+> The closing `"@` of the here-string must be at the very start of its line.
 
 ## Wire it to the Assistant
 
