@@ -181,6 +181,9 @@ const fr = {
     provider: "Fournisseur d'IA",
     providerAnthropic: "Anthropic (Claude)",
     providerGemini: "Google (Gemini)",
+    providerOpenai: "OpenAI (ChatGPT)",
+    proxyLabel: "URL du proxy (optionnel, sans clé dans le client)",
+    proxyHelp: "Si tu déploies le proxy serverless fourni (la clé reste côté serveur), colle son URL ici : l'IA marche pour tous sans saisir de clé. Laisse vide pour utiliser ta clé sur cet appareil.",
   },
   code: {
     copy: "Copier",
@@ -520,6 +523,9 @@ const en: Dictionary = {
     provider: "AI provider",
     providerAnthropic: "Anthropic (Claude)",
     providerGemini: "Google (Gemini)",
+    providerOpenai: "OpenAI (ChatGPT)",
+    proxyLabel: "Proxy URL (optional, no key in the client)",
+    proxyHelp: "If you deploy the provided serverless proxy (the key stays server-side), paste its URL here: the AI works for everyone with no key entry. Leave empty to use your key on this device.",
   },
   code: {
     copy: "Copy",

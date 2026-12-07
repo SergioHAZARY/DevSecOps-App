@@ -10,6 +10,7 @@ const config = [
       "android/**",
       "data/lessons/**", // generated
       "public/**",
+      "serverless/**", // Cloudflare Worker (own runtime/globals), deployed separately
       "next-env.d.ts",
     ],
   },

@@ -48,6 +48,9 @@ export interface AssistantStrings {
   provider: string;
   providerAnthropic: string;
   providerGemini: string;
+  providerOpenai: string;
+  proxyLabel: string;
+  proxyHelp: string;
 }
 
 interface Message {
@@ -67,6 +70,7 @@ const LS = {
   web: "assistant.web",
   history: "assistant.history",
   provider: "assistant.provider",
+  proxy: "assistant.proxyUrl",
 };
 
 function loadSettings(): LlmSettings {
@@ -77,9 +81,10 @@ function loadSettings(): LlmSettings {
       apiKey: localStorage.getItem(LS.key) ?? "",
       model: localStorage.getItem(LS.model) || defaultModel(provider),
       webSearch: localStorage.getItem(LS.web) !== "0",
+      proxyUrl: localStorage.getItem(LS.proxy) ?? "",
     };
   } catch {
-    return { provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true };
+    return { provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true, proxyUrl: "" };
   }
 }
 
@@ -96,7 +101,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   const [docs, setDocs] = React.useState<AssistantDoc[] | null>(null);
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
-  const [settings, setSettings] = React.useState<LlmSettings>({ provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true });
+  const [settings, setSettings] = React.useState<LlmSettings>({ provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true, proxyUrl: "" });
   const [showSettings, setShowSettings] = React.useState(false);
   const [hydrated, setHydrated] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -151,12 +156,15 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
       else localStorage.removeItem(LS.key);
       localStorage.setItem(LS.model, s.model || defaultModel(s.provider));
       localStorage.setItem(LS.web, s.webSearch ? "1" : "0");
+      if (s.proxyUrl) localStorage.setItem(LS.proxy, s.proxyUrl);
+      else localStorage.removeItem(LS.proxy);
     } catch {
       /* storage unavailable */
     }
   };
 
-  const onlineReady = () => typeof navigator !== "undefined" && navigator.onLine && !!settings.apiKey;
+  const onlineReady = () =>
+    typeof navigator !== "undefined" && navigator.onLine && (!!settings.apiKey || !!settings.proxyUrl);
 
   const submit = async (question: string) => {
     const q = question.trim();
@@ -230,7 +238,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
               {t.title}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              {settings.apiKey ? t.online : t.subtitle}
+              {settings.apiKey || settings.proxyUrl ? t.online : t.subtitle}
             </DialogDescription>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
@@ -261,7 +269,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
           <SettingsPanel t={t} settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)} />
         ) : (
           <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-            {!settings.apiKey && (
+            {!settings.apiKey && !settings.proxyUrl && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 p-2.5 text-xs">
                 <span className="min-w-0 flex-1">{t.offlineBanner}</span>
                 <Button type="button" size="sm" className="h-8 shrink-0" onClick={() => setShowSettings(true)}>
@@ -404,8 +412,15 @@ function SettingsPanel({
   const [apiKey, setApiKey] = React.useState(settings.apiKey);
   const [model, setModel] = React.useState(settings.model);
   const [webSearch, setWebSearch] = React.useState(settings.webSearch);
+  const [proxyUrl, setProxyUrl] = React.useState(settings.proxyUrl ?? "");
 
-  const keyUrl = provider === "gemini" ? "https://aistudio.google.com/apikey" : "https://console.anthropic.com/settings/keys";
+  const keyUrl =
+    provider === "gemini"
+      ? "https://aistudio.google.com/apikey"
+      : provider === "openai"
+        ? "https://platform.openai.com/api-keys"
+        : "https://console.anthropic.com/settings/keys";
+  const keyPlaceholder = provider === "gemini" ? "AIza…" : provider === "openai" ? "sk-…" : t.apiKeyPlaceholder;
 
   return (
     <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm">
@@ -428,6 +443,7 @@ function SettingsPanel({
         >
           <option value="anthropic">{t.providerAnthropic}</option>
           <option value="gemini">{t.providerGemini}</option>
+          <option value="openai">{t.providerOpenai}</option>
         </select>
       </label>
 
@@ -437,10 +453,22 @@ function SettingsPanel({
           type="password"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          placeholder={provider === "gemini" ? "AIza…" : t.apiKeyPlaceholder}
+          placeholder={keyPlaceholder}
           autoComplete="off"
           className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus-visible:ring-2 focus-visible:ring-ring"
         />
+      </label>
+
+      <label className="block">
+        <span className="text-xs font-medium">{t.proxyLabel}</span>
+        <input
+          value={proxyUrl}
+          onChange={(e) => setProxyUrl(e.target.value)}
+          placeholder="https://…workers.dev"
+          autoComplete="off"
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        <span className="mt-1 block text-[0.7rem] text-muted-foreground">{t.proxyHelp}</span>
       </label>
 
       <label className="block">
@@ -468,7 +496,7 @@ function SettingsPanel({
           type="button"
           size="sm"
           onClick={() => {
-            onSave({ provider, apiKey: apiKey.trim(), model: model.trim() || defaultModel(provider), webSearch });
+            onSave({ provider, apiKey: apiKey.trim(), model: model.trim() || defaultModel(provider), webSearch, proxyUrl: proxyUrl.trim() });
             onClose();
           }}
         >
@@ -481,7 +509,7 @@ function SettingsPanel({
             variant="outline"
             onClick={() => {
               setApiKey("");
-              onSave({ provider, apiKey: "", model: model.trim() || defaultModel(provider), webSearch });
+              onSave({ provider, apiKey: "", model: model.trim() || defaultModel(provider), webSearch, proxyUrl: proxyUrl.trim() });
             }}
           >
             {t.remove}

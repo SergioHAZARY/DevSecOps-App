@@ -10,18 +10,22 @@
 
 import type { AssistantDoc } from "@/lib/assistant";
 
-export type Provider = "anthropic" | "gemini";
+export type Provider = "anthropic" | "gemini" | "openai";
 
 export interface LlmSettings {
   provider: Provider;
   apiKey: string;
   model: string;
   webSearch: boolean;
+  // Optional: a serverless proxy URL that holds the key server-side. When set,
+  // the browser calls the proxy (no key in the client) instead of the provider.
+  proxyUrl?: string;
 }
 
 export const DEFAULT_MODELS: Record<Provider, string> = {
   anthropic: "claude-3-5-haiku-latest",
   gemini: "gemini-2.0-flash",
+  openai: "gpt-4o-mini",
 };
 
 export function defaultModel(provider: Provider): string {
@@ -72,9 +76,77 @@ export async function askLlm(
   history: ChatTurn[] = [],
   signal?: AbortSignal,
 ): Promise<string> {
-  return settings.provider === "gemini"
-    ? askGemini(question, docs, settings, locale, history, signal)
-    : askAnthropic(question, docs, settings, locale, history, signal);
+  // If a proxy URL is configured, the key lives server-side: the browser never
+  // sees it. The proxy receives the question + context and returns {text}.
+  if (settings.proxyUrl && settings.proxyUrl.trim()) {
+    return askProxy(question, docs, settings, locale, history, signal);
+  }
+  if (settings.provider === "gemini") return askGemini(question, docs, settings, locale, history, signal);
+  if (settings.provider === "openai") return askOpenAI(question, docs, settings, locale, history, signal);
+  return askAnthropic(question, docs, settings, locale, history, signal);
+}
+
+async function askProxy(
+  question: string,
+  docs: AssistantDoc[],
+  settings: LlmSettings,
+  locale: string,
+  history: ChatTurn[],
+  signal?: AbortSignal,
+): Promise<string> {
+  // No API key is sent from the browser; the proxy injects it server-side.
+  const res = await fetch(settings.proxyUrl as string, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      provider: settings.provider,
+      model: settings.model || DEFAULT_MODELS[settings.provider],
+      webSearch: settings.webSearch,
+      locale,
+      system: systemPrompt(locale),
+      context: contextBlock(docs),
+      history: recentTurns(history),
+      question,
+    }),
+    signal,
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  const data = await res.json();
+  const text = typeof data?.text === "string" ? data.text.trim() : "";
+  if (!text) throw new Error("Empty response");
+  return text;
+}
+
+async function askOpenAI(
+  question: string,
+  docs: AssistantDoc[],
+  settings: LlmSettings,
+  locale: string,
+  history: ChatTurn[],
+  signal?: AbortSignal,
+): Promise<string> {
+  const body = {
+    model: settings.model || DEFAULT_MODELS.openai,
+    messages: [
+      { role: "system", content: systemPrompt(locale) },
+      ...recentTurns(history).map((t) => ({ role: t.role, content: t.text })),
+      { role: "user", content: userBlock(question, docs) },
+    ],
+  };
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${settings.apiKey}`,
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content?.trim() ?? "";
+  if (!text) throw new Error("Empty response");
+  return text;
 }
 
 async function askAnthropic(

@@ -1,0 +1,138 @@
+/**
+ * DevSecOps App — AI proxy (Cloudflare Worker).
+ *
+ * WHY: the website is a 100% static, PUBLIC site. An API key must NEVER be put
+ * in the client code or the repo — it would be visible to everyone instantly.
+ * This tiny proxy holds the key as a SERVER-SIDE SECRET (set with
+ * `wrangler secret put OPENAI_API_KEY`), so the site can offer the AI to
+ * everyone with no key entry, and the key never reaches the browser.
+ *
+ * It accepts the payload the Assistant's proxy mode sends:
+ *   { provider, model, webSearch, locale, system, context, history, question }
+ * and returns { text }.
+ *
+ * DEPLOY (once):
+ *   1. npm i -g wrangler  &&  wrangler login
+ *   2. Put this file in a Worker project (see serverless/README.md).
+ *   3. wrangler secret put OPENAI_API_KEY        # paste your key when prompted
+ *      (or ANTHROPIC_API_KEY / GEMINI_API_KEY for those providers)
+ *   4. wrangler deploy  ->  copy the https://<name>.workers.dev URL
+ *   5. In the Assistant (gear), paste that URL in "Proxy URL" and Save.
+ *
+ * COST NOTE: a public proxy with no auth lets anyone spend your credits.
+ * ALLOWED_ORIGINS below restricts calls to your site; keep spend limits on your
+ * provider account, and consider adding a shared secret header if needed.
+ */
+
+const ALLOWED_ORIGINS = [
+  "https://sergiohazary.github.io",
+  "http://localhost:3000",
+  "capacitor://localhost", // the Android app
+];
+
+function cors(origin) {
+  const allow = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "content-type",
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+    if (request.method === "OPTIONS") return new Response(null, { headers: cors(origin) });
+    if (request.method !== "POST") return json({ error: "POST only" }, 405, origin);
+
+    let p;
+    try {
+      p = await request.json();
+    } catch {
+      return json({ error: "bad json" }, 400, origin);
+    }
+
+    try {
+      const text = await route(p, env);
+      return json({ text }, 200, origin);
+    } catch (e) {
+      return json({ error: String(e && e.message ? e.message : e) }, 502, origin);
+    }
+  },
+};
+
+function json(obj, status, origin) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "content-type": "application/json", ...cors(origin) },
+  });
+}
+
+async function route(p, env) {
+  const provider = p.provider || "openai";
+  if (provider === "openai") return openai(p, env);
+  if (provider === "anthropic") return anthropic(p, env);
+  if (provider === "gemini") return gemini(p, env);
+  throw new Error("unknown provider");
+}
+
+function userBlock(p) {
+  return `Course excerpts:\n${p.context || "(none)"}\n\n---\nQuestion: ${p.question}`;
+}
+
+async function openai(p, env) {
+  if (!env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY secret not set");
+  const messages = [
+    { role: "system", content: p.system },
+    ...(p.history || []).map((t) => ({ role: t.role, content: t.text })),
+    { role: "user", content: userBlock(p) },
+  ];
+  const r = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
+    body: JSON.stringify({ model: p.model || "gpt-4o-mini", messages }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.error?.message || `HTTP ${r.status}`);
+  return data?.choices?.[0]?.message?.content?.trim() || "";
+}
+
+async function anthropic(p, env) {
+  if (!env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY secret not set");
+  const messages = [
+    ...(p.history || []).map((t) => ({ role: t.role, content: t.text })),
+    { role: "user", content: userBlock(p) },
+  ];
+  const body = { model: p.model || "claude-3-5-haiku-latest", max_tokens: 1024, system: p.system, messages };
+  if (p.webSearch) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.error?.message || `HTTP ${r.status}`);
+  return (Array.isArray(data?.content) ? data.content : [])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
+    .join("\n")
+    .trim();
+}
+
+async function gemini(p, env) {
+  if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY secret not set");
+  const contents = [
+    ...(p.history || []).map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.text }] })),
+    { role: "user", parts: [{ text: userBlock(p) }] },
+  ];
+  const body = { system_instruction: { parts: [{ text: p.system }] }, contents };
+  if (p.webSearch) body.tools = [{ google_search: {} }];
+  const model = p.model || "gemini-2.0-flash";
+  const r = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${env.GEMINI_API_KEY}`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+  );
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.error?.message || `HTTP ${r.status}`);
+  return (data?.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("").trim();
+}
