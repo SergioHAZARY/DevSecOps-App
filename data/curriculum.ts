@@ -1299,6 +1299,7 @@ export const modules: Module[] = [
           l("detection-metrics", "Mesurer une détection : la matrice de confusion", "Measuring detection: the confusion matrix"),
           l("pentest-toolbox", "La boîte à outils de cybersécurité", "The cybersecurity toolbox"),
           l("caesar-cryptography", "Introduction à la cryptographie : le chiffre de César", "Introduction to cryptography: the Caesar cipher"),
+          l("metasploit-lab", "TP : Metasploit Framework (architecture et exploitation en labo)", "Lab: Metasploit Framework (architecture and lab exploitation)"),
         ],
       ),
       course(
