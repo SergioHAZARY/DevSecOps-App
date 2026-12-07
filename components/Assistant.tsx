@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, ExternalLink, Loader2, Send, Settings, Sparkles, Trash2 } from "lucide-react";
+import { ArrowRight, ExternalLink, Loader2, Paperclip, Send, Settings, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogTitle, DialogTrigger, SheetContent } from "@/components/ui/dialog";
 import { ask, rankDocs, type AssistantAnswer, type AssistantDoc } from "@/lib/assistant";
 import { computeAnswer } from "@/lib/answerers";
+import { extractFile, isSupported, type Attachment } from "@/lib/extract";
 import { askLlm, defaultModel, DEFAULT_PROXY_URL, type LlmSettings, type Provider } from "@/lib/llm";
 import { localePath } from "@/lib/i18n";
 import { asset } from "@/lib/site";
@@ -51,16 +52,23 @@ export interface AssistantStrings {
   providerOpenai: string;
   proxyLabel: string;
   proxyHelp: string;
+  attach: string;
+  reading: string;
+  fileError: string;
+  imageNeedsOnline: string;
+  fileOfflineNote: string;
 }
 
 interface Message {
   role: "user" | "assistant";
+  file?: string; // attached file name shown on the user bubble
   exact?: string; // direct computed answer (e.g. a base conversion)
   steps?: string;
   text?: string; // prose answer (from the AI or from the courses)
   pending?: boolean; // online AI in flight
   error?: boolean;
   offlineMiss?: boolean; // nothing found and no key/offline
+  fileNote?: boolean; // offline answer about an attached file (retrieval only)
   sources?: AssistantAnswer["sources"];
 }
 
@@ -105,7 +113,10 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   const [settings, setSettings] = React.useState<LlmSettings>({ provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true, proxyUrl: DEFAULT_PROXY_URL });
   const [showSettings, setShowSettings] = React.useState(false);
   const [hydrated, setHydrated] = React.useState(false);
+  const [attachment, setAttachment] = React.useState<Attachment | null>(null);
+  const [fileBusy, setFileBusy] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
+  const fileRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => setSettings(loadSettings()), []);
 
@@ -167,27 +178,43 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   const onlineReady = () =>
     typeof navigator !== "undefined" && navigator.onLine && (!!settings.apiKey || !!settings.proxyUrl);
 
+  const onPickFile = async (file: File | undefined) => {
+    if (!file) return;
+    setFileBusy(true);
+    try {
+      setAttachment(await extractFile(file));
+    } catch {
+      setAttachment({ name: file.name, kind: "text", text: "" });
+    } finally {
+      setFileBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
   const submit = async (question: string) => {
     const q = question.trim();
-    if (!q) return;
+    const att = attachment;
+    if (!q && !att) return;
     setInput("");
+    setAttachment(null);
     setShowSettings(false);
 
-    const compute = computeAnswer(q, locale);
-    const offline = docs ? ask(q, docs) : ({ found: false, answer: "", sources: [] } as AssistantAnswer);
+    // The retrieval query includes the document text so related lessons surface.
+    const retrievalQ = [q, att?.text?.slice(0, 2000)].filter(Boolean).join(" ").trim();
+    const compute = q ? computeAnswer(q, locale) : null;
+    const offline =
+      docs && retrievalQ ? ask(retrievalQ, docs) : ({ found: false, answer: "", sources: [] } as AssistantAnswer);
 
-    setMessages((m) => [...m, { role: "user", text: q }]);
+    setMessages((m) => [...m, { role: "user", text: q, file: att?.name }]);
 
     if (onlineReady() && docs) {
-      // Online: stream a direct answer, grounded in the retrieved excerpts.
       setMessages((m) => [...m, { role: "assistant", pending: true, exact: compute?.answer, steps: compute?.steps, sources: offline.sources }]);
       try {
-        const ranked = rankDocs(q, docs);
-        // prior turns (this submit's user message is not yet in `messages`) give the AI memory
+        const ranked = rankDocs(retrievalQ || q, docs);
         const history = messages
           .filter((m): m is Message & { text: string } => typeof m.text === "string" && m.text.trim().length > 0)
           .map((m) => ({ role: m.role, text: m.text }));
-        const aiText = await askLlm(q, ranked, settings, locale, history);
+        const aiText = await askLlm(q, ranked, settings, locale, history, att ?? undefined);
         setMessages((m) => replaceLast(m, { role: "assistant", exact: compute?.answer, steps: compute?.steps, text: aiText, sources: offline.sources }));
       } catch {
         setMessages((m) =>
@@ -197,7 +224,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
             steps: compute?.steps,
             text: offline.found ? offline.answer : undefined,
             error: true,
-            offlineMiss: !offline.found && !compute,
+            offlineMiss: !offline.found && !compute && !att,
             sources: offline.sources,
           }),
         );
@@ -205,7 +232,12 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
       return;
     }
 
-    // Offline (or no key): exact computed answer first, then the course excerpt.
+    // Offline. An image cannot be analysed without a model/connection.
+    if (att?.kind === "image") {
+      setMessages((m) => [...m, { role: "assistant", text: t.imageNeedsOnline, sources: [] }]);
+      return;
+    }
+    // Offline with a document: retrieval over its text + a note to connect for a full write-up.
     setMessages((m) => [
       ...m,
       {
@@ -213,7 +245,8 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
         exact: compute?.answer,
         steps: compute?.steps,
         text: offline.found ? offline.answer : undefined,
-        offlineMiss: !offline.found && !compute,
+        offlineMiss: !offline.found && !compute && !att,
+        fileNote: !!att,
         sources: offline.sources,
       },
     ]);
@@ -299,6 +332,12 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
             {messages.map((m, i) =>
               m.role === "user" ? (
                 <div key={i} className="ml-auto max-w-[85%] rounded-lg rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">
+                  {m.file && (
+                    <span className="mb-1 flex items-center gap-1 text-xs opacity-90">
+                      <Paperclip className="size-3" aria-hidden="true" />
+                      {m.file}
+                    </span>
+                  )}
                   {m.text}
                 </div>
               ) : (
@@ -329,6 +368,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
                     </div>
                   )}
                   {m.error && <p className="px-1 text-xs text-muted-foreground">{t.aiError}</p>}
+                  {m.fileNote && <p className="px-1 text-xs text-muted-foreground">{t.fileOfflineNote}</p>}
 
                   {m.sources && m.sources.length > 0 && (
                     <div className="px-1">
@@ -373,18 +413,65 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
               e.preventDefault();
               submit(input);
             }}
-            className="flex items-center gap-2 border-t p-3"
+            className="border-t p-3"
           >
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={t.placeholder}
-              aria-label={t.placeholder}
-              className="h-11 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <Button type="submit" size="icon" className="size-11 shrink-0" aria-label={t.send} disabled={!input.trim()}>
-              <Send className="size-4" aria-hidden="true" />
-            </Button>
+            {(attachment || fileBusy) && (
+              <div className="mb-2 flex items-center gap-2 rounded-md border bg-muted/50 px-2 py-1.5 text-xs">
+                {fileBusy ? (
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Paperclip className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{fileBusy ? t.reading : attachment?.name}</span>
+                {attachment && !fileBusy && (
+                  <button
+                    type="button"
+                    onClick={() => setAttachment(null)}
+                    aria-label={t.close}
+                    className="shrink-0 rounded p-0.5 hover:bg-accent"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <input
+                ref={fileRef}
+                type="file"
+                className="hidden"
+                onChange={(e) => onPickFile(e.target.files?.[0])}
+                accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.py,.js,.ts,.tsx,.java,.c,.cpp,.cs,.go,.rs,.php,.rb,.sh,.sql,.yml,.yaml,.toml,.ini,.html,.css,.xml,image/*"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0"
+                aria-label={t.attach}
+                title={t.attach}
+                disabled={fileBusy}
+                onClick={() => fileRef.current?.click()}
+              >
+                <Paperclip className="size-4" aria-hidden="true" />
+              </Button>
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={t.placeholder}
+                aria-label={t.placeholder}
+                className="h-11 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <Button
+                type="submit"
+                size="icon"
+                className="size-11 shrink-0"
+                aria-label={t.send}
+                disabled={(!input.trim() && !attachment) || fileBusy}
+              >
+                <Send className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
           </form>
         )}
       </SheetContent>

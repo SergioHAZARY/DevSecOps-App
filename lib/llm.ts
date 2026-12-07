@@ -9,6 +9,7 @@
 // sent only to the provider's official endpoint. No key is ever bundled.
 
 import type { AssistantDoc } from "@/lib/assistant";
+import type { Attachment } from "@/lib/extract";
 
 export type Provider = "anthropic" | "gemini" | "openai";
 
@@ -70,8 +71,13 @@ function recentTurns(history: ChatTurn[]): ChatTurn[] {
   return history.filter((t) => t.text && t.text.trim().length > 0).slice(-12);
 }
 
-function userBlock(question: string, docs: AssistantDoc[]): string {
-  return `Course excerpts:\n${contextBlock(docs)}\n\n---\nQuestion: ${question}`;
+function userBlock(question: string, docs: AssistantDoc[], attachment?: Attachment): string {
+  const file =
+    attachment?.text && attachment.text.trim()
+      ? `\n\nAttached file "${attachment.name}" (its extracted content):\n${attachment.text}`
+      : "";
+  const q = question.trim() || (attachment ? "Summarise and explain the attached file." : "");
+  return `Course excerpts:\n${contextBlock(docs)}${file}\n\n---\nQuestion: ${q}`;
 }
 
 /**
@@ -84,16 +90,17 @@ export async function askLlm(
   settings: LlmSettings,
   locale: string,
   history: ChatTurn[] = [],
+  attachment?: Attachment,
   signal?: AbortSignal,
 ): Promise<string> {
   // If a proxy URL is configured, the key lives server-side: the browser never
   // sees it. The proxy receives the question + context and returns {text}.
   if (settings.proxyUrl && settings.proxyUrl.trim()) {
-    return askProxy(question, docs, settings, locale, history, signal);
+    return askProxy(question, docs, settings, locale, history, attachment, signal);
   }
-  if (settings.provider === "gemini") return askGemini(question, docs, settings, locale, history, signal);
-  if (settings.provider === "openai") return askOpenAI(question, docs, settings, locale, history, signal);
-  return askAnthropic(question, docs, settings, locale, history, signal);
+  if (settings.provider === "gemini") return askGemini(question, docs, settings, locale, history, attachment, signal);
+  if (settings.provider === "openai") return askOpenAI(question, docs, settings, locale, history, attachment, signal);
+  return askAnthropic(question, docs, settings, locale, history, attachment, signal);
 }
 
 async function askProxy(
@@ -102,6 +109,7 @@ async function askProxy(
   settings: LlmSettings,
   locale: string,
   history: ChatTurn[],
+  attachment?: Attachment,
   signal?: AbortSignal,
 ): Promise<string> {
   // No API key is sent from the browser; the proxy injects it server-side.
@@ -114,8 +122,13 @@ async function askProxy(
       webSearch: settings.webSearch,
       locale,
       system: systemPrompt(locale),
-      context: contextBlock(docs),
+      // Fold any attached document text into `context` so it works even with an
+      // older proxy that only forwards context (no Worker redeploy needed for docs).
+      context:
+        contextBlock(docs) +
+        (attachment?.text ? `\n\nAttached file "${attachment.name}":\n${attachment.text}` : ""),
       history: recentTurns(history),
+      image: attachment?.imageDataUrl ?? "",
       question,
     }),
     signal,
@@ -133,14 +146,22 @@ async function askOpenAI(
   settings: LlmSettings,
   locale: string,
   history: ChatTurn[],
+  attachment?: Attachment,
   signal?: AbortSignal,
 ): Promise<string> {
+  // When an image is attached, send it to the vision model as a content array.
+  const userContent = attachment?.imageDataUrl
+    ? [
+        { type: "text", text: userBlock(question, docs, attachment) },
+        { type: "image_url", image_url: { url: attachment.imageDataUrl } },
+      ]
+    : userBlock(question, docs, attachment);
   const body = {
     model: settings.model || DEFAULT_MODELS.openai,
     messages: [
       { role: "system", content: systemPrompt(locale) },
       ...recentTurns(history).map((t) => ({ role: t.role, content: t.text })),
-      { role: "user", content: userBlock(question, docs) },
+      { role: "user", content: userContent },
     ],
   };
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -165,6 +186,7 @@ async function askAnthropic(
   settings: LlmSettings,
   locale: string,
   history: ChatTurn[],
+  attachment?: Attachment,
   signal?: AbortSignal,
 ): Promise<string> {
   const body: Record<string, unknown> = {
@@ -173,7 +195,7 @@ async function askAnthropic(
     system: systemPrompt(locale),
     messages: [
       ...recentTurns(history).map((t) => ({ role: t.role, content: t.text })),
-      { role: "user", content: userBlock(question, docs) },
+      { role: "user", content: userBlock(question, docs, attachment) },
     ],
   };
   if (settings.webSearch) {
@@ -210,9 +232,16 @@ async function askGemini(
   settings: LlmSettings,
   locale: string,
   history: ChatTurn[],
+  attachment?: Attachment,
   signal?: AbortSignal,
 ): Promise<string> {
   const model = settings.model || DEFAULT_MODELS.gemini;
+  const userParts: Array<Record<string, unknown>> = [{ text: userBlock(question, docs, attachment) }];
+  if (attachment?.imageDataUrl) {
+    const comma = attachment.imageDataUrl.indexOf(",");
+    const meta = attachment.imageDataUrl.slice(5, attachment.imageDataUrl.indexOf(";"));
+    userParts.push({ inline_data: { mime_type: meta || "image/png", data: attachment.imageDataUrl.slice(comma + 1) } });
+  }
   const body: Record<string, unknown> = {
     system_instruction: { parts: [{ text: systemPrompt(locale) }] },
     contents: [
@@ -221,7 +250,7 @@ async function askGemini(
         role: t.role === "assistant" ? "model" : "user",
         parts: [{ text: t.text }],
       })),
-      { role: "user", parts: [{ text: userBlock(question, docs) }] },
+      { role: "user", parts: userParts },
     ],
   };
   if (settings.webSearch) {

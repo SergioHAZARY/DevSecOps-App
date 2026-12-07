@@ -184,6 +184,11 @@ const fr = {
     providerOpenai: "OpenAI (ChatGPT)",
     proxyLabel: "URL du proxy (optionnel, sans clé dans le client)",
     proxyHelp: "Si tu déploies le proxy serverless fourni (la clé reste côté serveur), colle son URL ici : l'IA marche pour tous sans saisir de clé. Laisse vide pour utiliser ta clé sur cet appareil.",
+    attach: "Joindre un fichier (PDF, Word, Excel, PPT, code, image)",
+    reading: "Lecture du fichier…",
+    fileError: "Impossible de lire ce fichier.",
+    imageNeedsOnline: "L'analyse d'une image nécessite une connexion internet. Le texte des documents (PDF, Word, Excel, PPT, code) fonctionne hors-ligne.",
+    fileOfflineNote: "Hors-ligne : voici les leçons liées à ton fichier. Connecte-toi pour une analyse rédigée du document.",
   },
   code: {
     copy: "Copier",
@@ -526,6 +531,11 @@ const en: Dictionary = {
     providerOpenai: "OpenAI (ChatGPT)",
     proxyLabel: "Proxy URL (optional, no key in the client)",
     proxyHelp: "If you deploy the provided serverless proxy (the key stays server-side), paste its URL here: the AI works for everyone with no key entry. Leave empty to use your key on this device.",
+    attach: "Attach a file (PDF, Word, Excel, PPT, code, image)",
+    reading: "Reading the file…",
+    fileError: "Could not read this file.",
+    imageNeedsOnline: "Analysing an image needs an internet connection. Document text (PDF, Word, Excel, PPT, code) works offline.",
+    fileOfflineNote: "Offline: here are the lessons related to your file. Connect for a written analysis of the document.",
   },
   code: {
     copy: "Copy",

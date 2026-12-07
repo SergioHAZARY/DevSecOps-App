@@ -79,15 +79,23 @@ async function route(p, env) {
 }
 
 function userBlock(p) {
-  return `Course excerpts:\n${p.context || "(none)"}\n\n---\nQuestion: ${p.question}`;
+  const file = p.attachmentText ? `\n\nAttached file "${p.attachmentName || "file"}":\n${p.attachmentText}` : "";
+  const q = (p.question || "").trim() || (p.attachmentText || p.image ? "Summarise and explain the attached file." : "");
+  return `Course excerpts:\n${p.context || "(none)"}${file}\n\n---\nQuestion: ${q}`;
 }
 
 async function openai(p, env) {
   if (!env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY secret not set");
+  const userContent = p.image
+    ? [
+        { type: "text", text: userBlock(p) },
+        { type: "image_url", image_url: { url: p.image } },
+      ]
+    : userBlock(p);
   const messages = [
     { role: "system", content: p.system },
     ...(p.history || []).map((t) => ({ role: t.role, content: t.text })),
-    { role: "user", content: userBlock(p) },
+    { role: "user", content: userContent },
   ];
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
@@ -123,9 +131,14 @@ async function anthropic(p, env) {
 
 async function gemini(p, env) {
   if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY secret not set");
+  const userParts = [{ text: userBlock(p) }];
+  if (p.image) {
+    const mime = p.image.slice(5, p.image.indexOf(";")) || "image/png";
+    userParts.push({ inline_data: { mime_type: mime, data: p.image.slice(p.image.indexOf(",") + 1) } });
+  }
   const contents = [
     ...(p.history || []).map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.text }] })),
-    { role: "user", parts: [{ text: userBlock(p) }] },
+    { role: "user", parts: userParts },
   ];
   const body = { system_instruction: { parts: [{ text: p.system }] }, contents };
   if (p.webSearch) body.tools = [{ google_search: {} }];
