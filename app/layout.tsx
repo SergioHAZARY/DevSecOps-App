@@ -11,6 +11,19 @@ export const metadata: Metadata = {
   description: site.slogan.fr,
   manifest: "manifest.webmanifest",
   appleWebApp: { capable: true, statusBarStyle: "default", title: site.name },
+  openGraph: {
+    type: "website",
+    siteName: site.name,
+    title: `${site.name} - ${site.slogan.fr}`,
+    description: site.slogan.fr,
+    images: [{ url: asset("/icons/icon-512.png"), width: 512, height: 512, alt: site.name }],
+  },
+  twitter: {
+    card: "summary",
+    title: `${site.name} - ${site.slogan.fr}`,
+    description: site.slogan.fr,
+    images: [asset("/icons/icon-512.png")],
+  },
   icons: {
     // Next prepends basePath to `manifest` but NOT to `icons`, so set the path explicitly.
     icon: [

@@ -8,7 +8,7 @@ import { ModuleIcon } from "@/components/ModuleIcon";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Quiz, type QuizItem } from "@/components/Quiz";
 import { getModule, modules } from "@/data/curriculum";
-import { getDictionary, localePath } from "@/lib/i18n";
+import { getDictionary, localePath, altLanguages } from "@/lib/i18n";
 import { courseHasAnyContent, getLessons, isValidLocale, moduleParams } from "@/lib/lessons";
 import { site } from "@/lib/site";
 import type { Locale } from "@/lib/types";
@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title: `${module.title[l]} - ${dict.course.module} ${module.id}`,
     description: module.description[l],
-    alternates: { canonical: localePath(l, `/modules/${slug}`) },
+    alternates: { canonical: localePath(l, `/modules/${slug}`), languages: altLanguages(`/modules/${slug}`) },
   };
 }
 

@@ -26,7 +26,12 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
       canonical: localePath(locale as Locale),
       languages: { fr: "/fr", en: "/en", "x-default": "/fr" },
     },
-    openGraph: { title: dict.meta.homeTitle, description: dict.meta.homeDescription, type: "website" },
+    openGraph: {
+      title: dict.meta.homeTitle,
+      description: dict.meta.homeDescription,
+      type: "website",
+      images: [`${site.url}/icons/icon-512.png`],
+    },
   };
 }
 

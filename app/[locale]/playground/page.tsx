@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PlaygroundPage } from "@/components/PlaygroundPage";
-import { getDictionary, localePath } from "@/lib/i18n";
+import { getDictionary, localePath, altLanguages } from "@/lib/i18n";
 import { isValidLocale, localeParams } from "@/lib/lessons";
 import type { Locale } from "@/lib/types";
 
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title: dict.meta.playgroundTitle,
     description: dict.meta.playgroundDescription,
-    alternates: { canonical: localePath(locale as Locale, "/playground") },
+    alternates: { canonical: localePath(locale as Locale, "/playground"), languages: altLanguages("/playground") },
   };
 }
 

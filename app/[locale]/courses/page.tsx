@@ -3,7 +3,7 @@ import { CourseCard } from "@/components/Cards";
 import { ModuleIcon } from "@/components/ModuleIcon";
 import { ProgressBar } from "@/components/ProgressBar";
 import { allCourses, modules, totalLessons } from "@/data/curriculum";
-import { getDictionary, localePath } from "@/lib/i18n";
+import { getDictionary, localePath, altLanguages } from "@/lib/i18n";
 import { courseHasAnyContent, isValidLocale, localeParams } from "@/lib/lessons";
 import type { Locale } from "@/lib/types";
 
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title: dict.meta.coursesTitle,
     description: dict.meta.coursesDescription,
-    alternates: { canonical: localePath(locale as Locale, "/courses") },
+    alternates: { canonical: localePath(locale as Locale, "/courses"), languages: altLanguages("/courses") },
   };
 }
 

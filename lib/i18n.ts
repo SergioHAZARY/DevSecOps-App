@@ -10,6 +10,11 @@ export function localePath(locale: Locale, path = "/"): string {
   return `/${locale}${clean}`;
 }
 
+/** hreflang alternates for a page (same content in fr/en), for <head> SEO. */
+export function altLanguages(path = "/"): Record<string, string> {
+  return { fr: localePath("fr", path), en: localePath("en", path), "x-default": localePath("fr", path) };
+}
+
 /** Same page in another language. */
 export function switchLocalePath(pathname: string, target: Locale): string {
   const parts = pathname.split("/");

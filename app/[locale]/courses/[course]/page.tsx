@@ -8,7 +8,7 @@ import { ProgressBar } from "@/components/ProgressBar";
 import { Sidebar } from "@/components/Sidebar";
 import { Badge } from "@/components/ui/badge";
 import { getCourse, getModuleOfCourse } from "@/data/curriculum";
-import { getDictionary, localePath } from "@/lib/i18n";
+import { getDictionary, localePath, altLanguages } from "@/lib/i18n";
 import { availableFor, buildSidebar, courseParams, hasContent, isValidLocale } from "@/lib/lessons";
 import type { Locale } from "@/lib/types";
 
@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title: course.title[l],
     description: course.description[l],
-    alternates: { canonical: localePath(l, `/courses/${slug}`) },
+    alternates: { canonical: localePath(l, `/courses/${slug}`), languages: altLanguages(`/courses/${slug}`) },
   };
 }
 

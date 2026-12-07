@@ -12,7 +12,7 @@ import { ExerciseSolution } from "@/components/ExerciseSolution";
 import { TableOfContents, type TocItem } from "@/components/TableOfContents";
 import { WidgetRenderer } from "@/components/WidgetRenderer";
 import { getAdjacentLessons, getCourse, getModuleOfCourse } from "@/data/curriculum";
-import { getDictionary, localePath } from "@/lib/i18n";
+import { getDictionary, localePath, altLanguages } from "@/lib/i18n";
 import { buildSidebar, getLesson, isValidLocale, lessonParams } from "@/lib/lessons";
 import { site } from "@/lib/site";
 import { slugify } from "@/lib/utils";
@@ -37,8 +37,13 @@ export async function generateMetadata({
   return {
     title: `${lesson.title[l]} - ${course.title[l]}`,
     description: lesson.description[l],
-    alternates: { canonical: localePath(l, `/courses/${courseSlug}/${lessonSlug}`) },
-    openGraph: { title: lesson.title[l], description: lesson.description[l], type: "article" },
+    alternates: { canonical: localePath(l, `/courses/${courseSlug}/${lessonSlug}`), languages: altLanguages(`/courses/${courseSlug}/${lessonSlug}`) },
+    openGraph: {
+      title: lesson.title[l],
+      description: lesson.description[l],
+      type: "article",
+      images: [`${site.url}/icons/icon-512.png`],
+    },
   };
 }
 
