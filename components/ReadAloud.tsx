@@ -36,6 +36,7 @@ export function ReadAloud({ locale, t, className }: { locale: Locale; t: ReadAlo
   const indexRef = React.useRef(0);
   const highlightedRef = React.useRef<HTMLElement | null>(null);
   const rateRef = React.useRef(1);
+  const speakFromRef = React.useRef<(i: number) => void>(() => {});
 
   React.useEffect(() => {
     rateRef.current = rate;
@@ -104,20 +105,26 @@ export function ReadAloud({ locale, t, className }: { locale: Locale; t: ReadAlo
       clearHighlight();
       el.classList.add("read-aloud-active");
       highlightedRef.current = el;
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      const reduce =
+        typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
 
       const u = new SpeechSynthesisUtterance((el.textContent ?? "").replace(/\s+/g, " ").trim());
       if (voiceRef.current) u.voice = voiceRef.current;
       u.lang = voiceRef.current?.lang ?? (locale === "fr" ? "fr-FR" : "en-US");
       u.rate = rateRef.current;
       u.onend = () => {
-        // onend also fires on cancel; guard with current status via the ref chain
-        if (highlightedRef.current === el) speakFrom(i + 1);
+        // onend also fires on cancel; guard with current status via the ref chain.
+        // Call through a ref so this useCallback doesn't reference itself (TDZ).
+        if (highlightedRef.current === el) speakFromRef.current(i + 1);
       };
       synth.speak(u);
     },
     [clearHighlight, locale, stop],
   );
+  React.useEffect(() => {
+    speakFromRef.current = speakFrom;
+  }, [speakFrom]);
 
   const start = () => {
     if (!supported) return;

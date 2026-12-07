@@ -47,18 +47,34 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors(origin) });
     if (request.method !== "POST") return json({ error: "POST only" }, 405, origin);
 
+    // Enforce the origin allowlist SERVER-SIDE (CORS headers alone don't block
+    // non-browser clients). Browsers always send Origin on this cross-origin call.
+    if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: "forbidden" }, 403, origin);
+
+    // Bound the payload (an attached image is the only large field).
+    const raw = await request.text();
+    if (raw.length > 8_000_000) return json({ error: "payload too large" }, 413, origin);
+
     let p;
     try {
-      p = await request.json();
+      p = JSON.parse(raw);
     } catch {
       return json({ error: "bad json" }, 400, origin);
     }
+
+    // Bound text fields so one call cannot request huge, costly completions.
+    p.context = String(p.context || "").slice(0, 40000);
+    p.question = String(p.question || "").slice(0, 8000);
+    p.system = String(p.system || "").slice(0, 4000);
+    p.history = Array.isArray(p.history) ? p.history.slice(-12) : [];
 
     try {
       const text = await route(p, env);
       return json({ text }, 200, origin);
     } catch (e) {
-      return json({ error: String(e && e.message ? e.message : e) }, 502, origin);
+      // Do not leak raw provider internals; log server-side, return a generic message.
+      console.error("proxy error:", e && e.message ? e.message : e);
+      return json({ error: "upstream error" }, 502, origin);
     }
   },
 };
@@ -100,7 +116,7 @@ async function openai(p, env) {
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
-    body: JSON.stringify({ model: p.model || "gpt-4o-mini", messages }),
+    body: JSON.stringify({ model: p.model || "gpt-4o-mini", messages, max_tokens: 1024 }),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data?.error?.message || `HTTP ${r.status}`);
@@ -140,7 +156,7 @@ async function gemini(p, env) {
     ...(p.history || []).map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.text }] })),
     { role: "user", parts: userParts },
   ];
-  const body = { system_instruction: { parts: [{ text: p.system }] }, contents };
+  const body = { system_instruction: { parts: [{ text: p.system }] }, contents, generationConfig: { maxOutputTokens: 1024 } };
   if (p.webSearch) body.tools = [{ google_search: {} }];
   const model = p.model || "gemini-2.0-flash";
   const r = await fetch(

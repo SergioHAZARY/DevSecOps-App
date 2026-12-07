@@ -115,7 +115,7 @@ export function BaseConverter({ t }: { t: T }) {
                   aria-label={`bit ${bit} (${2 ** bit})`}
                   onClick={() => {
                     setDraft(null);
-                    setValue(value ^ (1n << BigInt(bit)));
+                    setValue((v) => v ^ (1n << BigInt(bit)));
                   }}
                   className={cn(
                     "flex w-12 flex-col items-center rounded-md border py-1.5 font-mono transition-colors",

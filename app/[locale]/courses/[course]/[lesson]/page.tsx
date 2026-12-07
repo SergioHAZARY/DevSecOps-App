@@ -80,11 +80,39 @@ export default async function LessonPage({
 
   const lessonPath = (slug: string, lessonSlug: string) => localePath(locale, `/courses/${slug}/${lessonSlug}`);
 
+  // Structured data (helps search engines understand the course + breadcrumb).
+  const abs = (p: string) => `${site.url}${localePath(locale, p)}`;
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Course",
+        name: lesson.title[locale],
+        description: lesson.description[locale],
+        inLanguage: locale,
+        url: abs(`/courses/${courseSlug}/${lessonSlug}`),
+        provider: { "@type": "Organization", name: site.name, url: site.url },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: module.title[locale], item: abs(`/modules/${module.slug}`) },
+          { "@type": "ListItem", position: 2, name: course.title[locale], item: abs(`/courses/${courseSlug}`) },
+          { "@type": "ListItem", position: 3, name: lesson.title[locale], item: abs(`/courses/${courseSlug}/${lessonSlug}`) },
+        ],
+      },
+    ],
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
       <Sidebar locale={locale} module={sidebar.module} courses={sidebar.courses} t={{ nav: dict.nav, course: dict.course }} />
 
       <main id="main" className="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:px-10 xl:border-r">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+        />
         <article className="mx-auto max-w-3xl">
           {/* breadcrumb */}
           <nav aria-label={dict.nav.breadcrumb} className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">

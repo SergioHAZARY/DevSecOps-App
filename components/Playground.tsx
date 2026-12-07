@@ -133,24 +133,24 @@ export function Playground({ code, lang, file, expectedOutput, t, expectedLabel,
           {file ?? info.label}
           <span className="ml-2 text-xs text-muted-foreground">{info.label}</span>
         </span>
-        <Button size="sm" variant="ghost" onClick={() => setValue(code)} title={t.reset}>
+        <Button size="sm" variant="ghost" className="h-10 sm:h-8" onClick={() => setValue(code)} title={t.reset}>
           <RotateCcw aria-hidden="true" />
           <span className="hidden sm:inline">{t.reset}</span>
           <span className="sr-only sm:hidden">{t.reset}</span>
         </Button>
-        <Button size="sm" variant="ghost" onClick={copy} title={t.copyCode}>
+        <Button size="sm" variant="ghost" className="h-10 sm:h-8" onClick={copy} title={t.copyCode}>
           {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           <span className="hidden sm:inline" aria-live="polite">{copied ? t.copied : t.copy}</span>
           <span className="sr-only sm:hidden">{t.copyCode}</span>
         </Button>
         {info.runner &&
           (running ? (
-            <Button size="sm" variant="destructive" onClick={stop}>
+            <Button size="sm" variant="destructive" className="h-10 sm:h-8" onClick={stop}>
               <Square aria-hidden="true" />
               {t.stop}
             </Button>
           ) : (
-            <Button size="sm" onClick={run} title="Ctrl + Enter">
+            <Button size="sm" className="h-10 sm:h-8" onClick={run} title="Ctrl + Enter">
               <Play aria-hidden="true" />
               {t.run}
             </Button>

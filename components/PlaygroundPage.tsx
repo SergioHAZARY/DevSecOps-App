@@ -150,7 +150,7 @@ export function PlaygroundPage({ t, title, subtitle }: { t: Dictionary["code"]; 
           file={starter.file}
           t={t}
           expectedLabel={t.output}
-          className="h-[70vh]"
+          className="h-[max(70vh,30rem)]"
           editorHeight="40%"
         />
       </div>

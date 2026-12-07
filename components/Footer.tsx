@@ -50,7 +50,8 @@ export function Footer({ locale }: { locale: Locale }) {
         </nav>
       </div>
       <div className="border-t">
-        <div className="mx-auto max-w-[1440px] space-y-1 px-4 py-4 text-xs text-muted-foreground">
+        {/* extra bottom space so the floating assistant button never covers this */}
+        <div className="mx-auto max-w-[1440px] space-y-1 px-4 pb-24 pt-4 text-xs text-muted-foreground sm:pb-4">
           <p>{dict.footer.disclaimer}</p>
           <p>
             © {new Date().getFullYear()} {site.name}. {dict.footer.rights}

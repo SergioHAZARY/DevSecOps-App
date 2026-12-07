@@ -158,6 +158,7 @@ async function askOpenAI(
     : userBlock(question, docs, attachment);
   const body = {
     model: settings.model || DEFAULT_MODELS.openai,
+    max_tokens: 1024,
     messages: [
       { role: "system", content: systemPrompt(locale) },
       ...recentTurns(history).map((t) => ({ role: t.role, content: t.text })),
@@ -244,6 +245,7 @@ async function askGemini(
   }
   const body: Record<string, unknown> = {
     system_instruction: { parts: [{ text: systemPrompt(locale) }] },
+    generationConfig: { maxOutputTokens: 1024 },
     contents: [
       // Gemini uses the role "model" for the assistant's past turns.
       ...recentTurns(history).map((t) => ({

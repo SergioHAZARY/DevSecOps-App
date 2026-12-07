@@ -105,7 +105,8 @@ function extractOffice(buf: ArrayBuffer, kind: "docx" | "xlsx" | "pptx"): string
 }
 
 function tagText(xml: string, tag: string): string {
-  const re = new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`, "g");
+  // Anchor the tag end so e.g. <w:t> does not also match sibling <w:tab/>/<w:tbl>.
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([^<]*)</${tag}>`, "g");
   const out: string[] = [];
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml)) !== null) out.push(decodeXml(m[1]));
@@ -113,10 +114,11 @@ function tagText(xml: string, tag: string): string {
 }
 
 function decodeXml(s: string): string {
+  // Decode &amp; LAST so an escaped entity like &amp;lt; does not double-decode.
   return s
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
 }

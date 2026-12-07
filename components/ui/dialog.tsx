@@ -75,7 +75,7 @@ function SheetContent({ className, children, closeLabel, side = "left", ...props
       >
         {children}
         <DialogPrimitive.Close
-          className="absolute right-3 top-3 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          className="absolute right-2 top-2 flex size-10 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
           aria-label={closeLabel}
         >
           <X className="size-4" aria-hidden="true" />

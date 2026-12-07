@@ -31,9 +31,10 @@ export function computeAnswer(query: string, locale: Locale): ComputedAnswer | n
   const wantsDecimal = /\bd[ée]cimal\b|\bdecimal\b|\bbase\s*10\b/.test(q);
   const wantsHex = /\bhexad[ée]cimal\b|\bhexadecimal\b|\bhex\b|\bbase\s*16\b/.test(q);
 
-  // --- binary -> decimal : a run of 0/1 (>=3 digits) when decimal/convert is implied
+  // --- binary -> decimal : only when decimal is the explicit target (never for a
+  // hex/binary target, which would return a confidently wrong answer)
   const bin = q.match(/\b[01]{3,32}\b/);
-  if (bin && (wantsDecimal || !wantsBinary)) {
+  if (bin && wantsDecimal && !wantsHex) {
     const bits = bin[0];
     const dec = parseInt(bits, 2);
     const terms = bits

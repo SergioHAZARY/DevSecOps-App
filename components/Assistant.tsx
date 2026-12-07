@@ -191,10 +191,12 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
     }
   };
 
+  const busy = messages.some((m) => m.pending);
+
   const submit = async (question: string) => {
     const q = question.trim();
     const att = attachment;
-    if (!q && !att) return;
+    if ((!q && !att) || busy) return; // one request at a time: avoids racing answers
     setInput("");
     setAttachment(null);
     setShowSettings(false);
@@ -258,7 +260,8 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
         <button
           type="button"
           aria-label={t.open}
-          className="fixed bottom-4 right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-primary px-4 text-primary-foreground shadow-lg transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="fixed right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-primary px-4 text-primary-foreground shadow-lg transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
         >
           <Sparkles className="size-5" aria-hidden="true" />
           <span className="hidden font-semibold sm:inline">{t.open}</span>
@@ -282,7 +285,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
                 onClick={() => setMessages([])}
                 aria-label={t.clear}
                 title={t.clear}
-                className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <Trash2 className="size-4" aria-hidden="true" />
               </button>
@@ -292,7 +295,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
               onClick={() => setShowSettings((s) => !s)}
               aria-label={t.settings}
               aria-pressed={showSettings}
-              className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <Settings className="size-4" aria-hidden="true" />
             </button>
@@ -320,7 +323,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
                       key={s}
                       type="button"
                       onClick={() => submit(s)}
-                      className="rounded-full border px-3 py-1.5 text-left text-xs hover:border-primary hover:bg-accent"
+                      className="inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-left text-xs hover:border-primary hover:bg-accent"
                     >
                       {s}
                     </button>
@@ -428,7 +431,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
                     type="button"
                     onClick={() => setAttachment(null)}
                     aria-label={t.close}
-                    className="shrink-0 rounded p-0.5 hover:bg-accent"
+                    className="flex size-7 shrink-0 items-center justify-center rounded hover:bg-accent"
                   >
                     <X className="size-3.5" aria-hidden="true" />
                   </button>
@@ -467,9 +470,9 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
                 size="icon"
                 className="size-11 shrink-0"
                 aria-label={t.send}
-                disabled={(!input.trim() && !attachment) || fileBusy}
+                disabled={(!input.trim() && !attachment) || fileBusy || busy}
               >
-                <Send className="size-4" aria-hidden="true" />
+                {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
               </Button>
             </div>
           </form>
@@ -479,9 +482,14 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   );
 }
 
+// Replace the pending bubble specifically (not blindly the last item), so a
+// cleared conversation or any ordering can't corrupt an unrelated message.
 function replaceLast(list: Message[], msg: Message): Message[] {
+  let i = -1;
+  for (let k = list.length - 1; k >= 0; k--) if (list[k].pending) { i = k; break; }
+  if (i === -1) return [...list, msg];
   const copy = list.slice();
-  copy[copy.length - 1] = msg;
+  copy[i] = msg;
   return copy;
 }
 
