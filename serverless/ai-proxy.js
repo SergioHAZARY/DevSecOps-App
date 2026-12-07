@@ -27,7 +27,9 @@
 const ALLOWED_ORIGINS = [
   "https://sergiohazary.github.io",
   "http://localhost:3000",
-  "capacitor://localhost", // the Android app
+  "https://localhost", // Android WebView (Capacitor default)
+  "http://localhost",
+  "capacitor://localhost", // iOS WebView (Capacitor)
 ];
 
 function cors(origin) {

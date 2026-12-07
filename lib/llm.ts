@@ -32,6 +32,15 @@ export function defaultModel(provider: Provider): string {
   return DEFAULT_MODELS[provider];
 }
 
+/**
+ * A proxy URL baked in at build time (NOT a secret — only the URL). When set,
+ * BOTH the website and the Android app use it automatically, so the AI works
+ * everywhere with no key entered in any client. The real key lives only in the
+ * proxy's server-side secret. Set it once via NEXT_PUBLIC_AI_PROXY_URL in the
+ * deploy and android workflows.
+ */
+export const DEFAULT_PROXY_URL: string = process.env.NEXT_PUBLIC_AI_PROXY_URL ?? "";
+
 export interface ChatTurn {
   role: "user" | "assistant";
   text: string;

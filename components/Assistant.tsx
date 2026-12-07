@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogTitle, DialogTrigger, SheetContent } from "@/components/ui/dialog";
 import { ask, rankDocs, type AssistantAnswer, type AssistantDoc } from "@/lib/assistant";
 import { computeAnswer } from "@/lib/answerers";
-import { askLlm, defaultModel, type LlmSettings, type Provider } from "@/lib/llm";
+import { askLlm, defaultModel, DEFAULT_PROXY_URL, type LlmSettings, type Provider } from "@/lib/llm";
 import { localePath } from "@/lib/i18n";
 import { asset } from "@/lib/site";
 import type { Locale } from "@/lib/types";
@@ -81,10 +81,11 @@ function loadSettings(): LlmSettings {
       apiKey: localStorage.getItem(LS.key) ?? "",
       model: localStorage.getItem(LS.model) || defaultModel(provider),
       webSearch: localStorage.getItem(LS.web) !== "0",
-      proxyUrl: localStorage.getItem(LS.proxy) ?? "",
+      // per-device override, else the proxy baked in at build time (works on web + app)
+      proxyUrl: localStorage.getItem(LS.proxy) ?? DEFAULT_PROXY_URL,
     };
   } catch {
-    return { provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true, proxyUrl: "" };
+    return { provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true, proxyUrl: DEFAULT_PROXY_URL };
   }
 }
 
@@ -101,7 +102,7 @@ export function Assistant({ locale, t }: { locale: Locale; t: AssistantStrings }
   const [docs, setDocs] = React.useState<AssistantDoc[] | null>(null);
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
-  const [settings, setSettings] = React.useState<LlmSettings>({ provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true, proxyUrl: "" });
+  const [settings, setSettings] = React.useState<LlmSettings>({ provider: "anthropic", apiKey: "", model: defaultModel("anthropic"), webSearch: true, proxyUrl: DEFAULT_PROXY_URL });
   const [showSettings, setShowSettings] = React.useState(false);
   const [hydrated, setHydrated] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
