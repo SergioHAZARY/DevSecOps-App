@@ -39,7 +39,8 @@ export function defaultModel(provider: Provider): string {
  * proxy's server-side secret. Set it once via NEXT_PUBLIC_AI_PROXY_URL in the
  * deploy and android workflows.
  */
-export const DEFAULT_PROXY_URL: string = process.env.NEXT_PUBLIC_AI_PROXY_URL ?? "";
+export const DEFAULT_PROXY_URL: string =
+  process.env.NEXT_PUBLIC_AI_PROXY_URL || "https://devsecops-ai-proxy.sergiohazary.workers.dev";
 
 export interface ChatTurn {
   role: "user" | "assistant";
