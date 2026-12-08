@@ -58,13 +58,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Run Trivy from its official image (same pattern as the Gitleaks job above).
+      # This avoids aquasecurity/setup-trivy's binary download from GitHub Releases,
+      # which was being rate-limited (hard 403) and failing the job before the scan ran.
+      # Same scan as before: fs scan, vuln+secret+misconfig, CRITICAL/HIGH, report-only
+      # (--exit-code 0) while the project stabilises. GITHUB_TOKEN authenticates the
+      # vulnerability-DB pull from ghcr.io to dodge anonymous pull limits.
       - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,secret,misconfig
-          severity: CRITICAL,HIGH
-          ignore-unfixed: "true"
-          exit-code: "0" # report, do not block, while the project stabilises
-          format: table
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo" -w /repo \
+            -e TRIVY_USERNAME -e TRIVY_PASSWORD \
+            aquasec/trivy:0.65.0 fs . \
+            --scanners vuln,secret,misconfig \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --exit-code 0 \
+            --no-progress
