@@ -1300,6 +1300,9 @@ export const modules: Module[] = [
           l("pentest-toolbox", "La boîte à outils de cybersécurité", "The cybersecurity toolbox"),
           l("caesar-cryptography", "Introduction à la cryptographie : le chiffre de César", "Introduction to cryptography: the Caesar cipher"),
           l("metasploit-lab", "TP : Metasploit Framework (architecture et exploitation en labo)", "Lab: Metasploit Framework (architecture and lab exploitation)"),
+          l("host-firewall-egress", "TP : pare-feu local iptables (entrée, sortie, anti-scan)", "Lab: iptables host firewall (ingress, egress, anti-scan)"),
+          l("mitm-http-injection", "TP : Man-in-the-Middle et injection HTTP (pourquoi HTTPS protège)", "Lab: Man-in-the-Middle and HTTP injection (why HTTPS protects)"),
+          l("badusb-hid-injection", "TP : BadUSB et injection de frappes HID (attaque et défense)", "Lab: BadUSB and HID keystroke injection (attack and defense)"),
         ],
       ),
       course(
