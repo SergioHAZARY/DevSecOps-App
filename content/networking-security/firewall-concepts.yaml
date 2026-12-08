@@ -256,6 +256,43 @@ examples:
       fr: "La règle `DROP` doit être **en dernier** : les règles sont lues dans l'ordre, et tout ce qui n'a pas été accepté avant tombe dessus. Comprendre iptables aide à savoir ce que `ufw` fabrique réellement sous le capot."
       en: "The `DROP` rule must come **last**: rules are read in order, and anything not accepted before falls through to it. Understanding iptables helps you know what `ufw` actually builds under the hood."
 
+  - title:
+      fr: "Un pare-feu moderne en refus par défaut avec nftables"
+      en: "A modern default-deny firewall with nftables"
+    file: nftables.sh
+    lang: bash
+    kind: secure
+    code: |
+      # nftables is the modern successor of iptables (one tool, one ruleset).
+      # Create a table and an input chain whose POLICY is drop = default deny.
+      sudo nft add table inet filter
+      sudo nft 'add chain inet filter input { type filter hook input priority 0 ; policy drop ; }'
+
+      # Accept loopback and already-established connections FIRST, otherwise
+      # replies to your own outgoing traffic would be dropped too.
+      sudo nft add rule inet filter input iif lo accept
+      sudo nft add rule inet filter input ct state established,related accept
+
+      # Open only what this server needs: SSH from the admin network, web for all.
+      sudo nft add rule inet filter input ip saddr 192.0.2.0/24 tcp dport 22 accept
+      sudo nft add rule inet filter input tcp dport { 80, 443 } accept
+
+      # Everything else falls through to the chain policy (drop). Show the ruleset.
+      sudo nft list ruleset
+    output: |
+      table inet filter {
+        chain input {
+          type filter hook input priority 0; policy drop;
+          iif "lo" accept
+          ct state established,related accept
+          ip saddr 192.0.2.0/24 tcp dport 22 accept
+          tcp dport { 80, 443 } accept
+        }
+      }
+    note:
+      fr: "Ici le **refus par défaut** est la `policy drop` de la chaîne : tout ce qui n'est pas accepté explicitement est jeté. On accepte d'abord `lo` et les connexions déjà établies (sinon les réponses au trafic sortant seraient bloquées), puis on ouvre le strict nécessaire. `nftables` remplace `iptables` sur les distributions récentes."
+      en: "Here **default deny** is the chain's `policy drop`: anything not explicitly accepted is dropped. You first accept `lo` and already-established connections (otherwise replies to outbound traffic would be blocked), then open only the strict minimum. `nftables` replaces `iptables` on recent distributions."
+
 mistake:
   fr: |
     **Activer un pare-feu en refus par défaut sans avoir d'abord autorisé SSH, ou tout autoriser « pour tester ».**

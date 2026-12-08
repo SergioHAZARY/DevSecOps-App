@@ -1342,6 +1342,26 @@ export const modules: Module[] = [
           l("wifi-handshake-lab", "TP : capture du handshake Wi-Fi (votre box)", "Lab: Wi-Fi handshake capture (your own AP)"),
         ],
       ),
+      course(
+        "8.14",
+        "digital-hygiene",
+        "beginner",
+        ["Hygiène numérique au quotidien", "Everyday Digital Security"],
+        [
+          "Protéger sa vie numérique au quotidien : mots de passe et phrases de passe, gestionnaires et double authentification, phishing et arnaques, confidentialité sur les réseaux sociaux, sauvegardes personnelles, vie privée et droits numériques.",
+          "Protecting your everyday digital life: passwords and passphrases, managers and two-factor authentication, phishing and scams, social-media privacy, personal backups, online privacy and digital rights.",
+        ],
+        ["Mots de passe", "2FA", "Phishing", "Vie privée"],
+        [
+          l("strong-passwords", "Mots de passe forts et phrases de passe", "Strong passwords and passphrases"),
+          l("password-managers-2fa", "Gestionnaires de mots de passe et double authentification", "Password managers and two-factor authentication"),
+          l("phishing-and-scams", "Reconnaître le phishing et les arnaques", "Spotting phishing and scams"),
+          l("social-media-privacy", "Confidentialité sur les réseaux sociaux", "Privacy on social media"),
+          l("personal-backups", "Sauvegardes personnelles : la règle 3-2-1", "Personal backups: the 3-2-1 rule"),
+          l("privacy-and-anonymity", "Vie privée et anonymat en ligne", "Online privacy and anonymity"),
+          l("digital-rights-reporting", "Droits numériques et signalement (RGPD, CNIL, ANSSI)", "Digital rights and reporting (GDPR, CNIL, ANSSI)"),
+        ],
+      ),
     ],
   },
 ];
