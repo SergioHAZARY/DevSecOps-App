@@ -1,0 +1,429 @@
+description:
+  fr: "Mener un scan réseau de bout en bout sur SA PROPRE cible de laboratoire (Metasploitable2) — découverte d'hôtes, ports, services, OS et scripts NSE avec Nmap — puis déployer les défenses (pare-feu, IDS, rate-limiting, honeypot) contre le scanning."
+  en: "Run an end-to-end network scan on YOUR OWN lab target (Metasploitable2) — host discovery, ports, services, OS and NSE scripts with Nmap — then deploy the defenses (firewall, IDS, rate-limiting, honeypot) against scanning."
+duration: 30
+
+intro:
+  fr: |
+    Le **scanning réseau** est la première étape *active* d'un test d'intrusion : après la reconnaissance passive
+    (OSINT, où l'on observe sans toucher), on commence à **interroger la cible** pour savoir quelles machines sont
+    vivantes, quels **ports** sont ouverts, quels **services** tournent et quel **système d'exploitation** répond. Le
+    scanning est à la fois l'outil de l'attaquant… et celui du défenseur qui audite sa propre exposition.
+
+    **⚠️ Cadre légal — à lire avant tout.** Scanner une adresse IP, un serveur ou un réseau **sans autorisation
+    explicite** est illégal dans la plupart des pays et peut déclencher une alerte chez le fournisseur ou une plainte.
+    On ne scanne **que** : sa propre machine, une cible d'entraînement conçue pour ça (**Metasploitable2** dans un
+    réseau isolé, l'hôte public `scanme.nmap.org` que Nmap met à disposition), ou une infrastructure pour laquelle on
+    détient un **mandat écrit**. Ne scannez jamais une plage « au hasard ».
+
+    L'analogie : auditer un bâtiment dont on a la charge, c'est frapper à chaque porte pour noter lesquelles s'ouvrent
+    et ce qu'il y a derrière. Fait sur **votre** bâtiment, c'est de la sécurité ; fait sur celui du voisin, c'est une
+    intrusion. Dans ce TP vous allez scanner **votre** Metasploitable2 de A à Z avec Nmap, lire le résultat comme un
+    attaquant, puis — l'essentiel — **réduire et détecter** ce même scan côté défense.
+  en: |
+    **Network scanning** is the first *active* step of a penetration test: after passive reconnaissance (OSINT, where
+    you observe without touching), you start to **query the target** to learn which machines are alive, which **ports**
+    are open, which **services** run and which **operating system** answers. Scanning is both the attacker's tool… and
+    the defender's, when they audit their own exposure.
+
+    **⚠️ Legal framing — read this first.** Scanning an IP address, a server or a network **without explicit
+    authorization** is illegal in most countries and can trigger an alert at the provider or a complaint. You only
+    scan: your own machine, a training target built for it (**Metasploitable2** in an isolated network, the public
+    host `scanme.nmap.org` that Nmap provides), or infrastructure you hold a **written mandate** for. Never scan a
+    range "at random".
+
+    The analogy: auditing a building you are responsible for means knocking on every door to note which ones open and
+    what is behind them. Done on **your** building it is security; done on the neighbour's it is a break-in. In this lab
+    you will scan **your** Metasploitable2 from A to Z with Nmap, read the result like an attacker, then — the key part
+    — **reduce and detect** that same scan on the defensive side.
+
+sections:
+  - heading:
+      fr: "Les types de scan et leurs options Nmap"
+      en: "Scan types and their Nmap options"
+    body:
+      fr: |
+        **Nmap** (*Network Mapper*) est l'outil de référence. Un scan se construit par étapes, du plus large (qui est
+        là ?) au plus précis (quelle version exacte ?). Les options à connaître :
+
+        | Objectif | Commande | Remarque |
+        |---|---|---|
+        | Découverte d'hôtes (ping sweep) | `nmap -sn 192.168.56.0/24` | Liste les machines vivantes, sans scanner les ports |
+        | Scan SYN (« furtif ») | `nmap -sS 192.168.56.101` | Rapide ; nécessite les droits root |
+        | Scan TCP connect | `nmap -sT 192.168.56.101` | Complet mais plus visible dans les logs |
+        | Scan UDP | `nmap -sU 192.168.56.101` | Lent, mais DNS/SNMP/NTP sont en UDP |
+        | Versions de services | `nmap -sV 192.168.56.101` | Identifie `Apache 2.2.8`, `vsftpd 2.3.4`… |
+        | Détection d'OS | `nmap -O 192.168.56.101` | Devine le système (root requis) |
+        | Scan agressif | `nmap -A 192.168.56.101` | Combine `-sV`, `-O`, scripts NSE et traceroute |
+        | Scripts NSE | `nmap --script=vuln 192.168.56.101` | Cherche des failles connues |
+
+        Un **état de port** se lit en trois mots : `open` (un service écoute), `closed` (l'hôte répond mais rien
+        n'écoute), `filtered` (un pare-feu jette les paquets — en soi une information : il y a une défense devant).
+      en: |
+        **Nmap** (*Network Mapper*) is the reference tool. A scan is built in steps, from the broadest (who is there?)
+        to the most precise (which exact version?). The options to know:
+
+        | Goal | Command | Note |
+        |---|---|---|
+        | Host discovery (ping sweep) | `nmap -sn 192.168.56.0/24` | Lists live machines, without scanning ports |
+        | SYN scan ("stealth") | `nmap -sS 192.168.56.101` | Fast; needs root privileges |
+        | TCP connect scan | `nmap -sT 192.168.56.101` | Complete but more visible in logs |
+        | UDP scan | `nmap -sU 192.168.56.101` | Slow, but DNS/SNMP/NTP run over UDP |
+        | Service versions | `nmap -sV 192.168.56.101` | Identifies `Apache 2.2.8`, `vsftpd 2.3.4`… |
+        | OS detection | `nmap -O 192.168.56.101` | Guesses the system (root required) |
+        | Aggressive scan | `nmap -A 192.168.56.101` | Combines `-sV`, `-O`, NSE scripts and traceroute |
+        | NSE scripts | `nmap --script=vuln 192.168.56.101` | Looks for known flaws |
+
+        A **port state** reads in three words: `open` (a service listens), `closed` (the host answers but nothing
+        listens), `filtered` (a firewall drops the packets — itself information: there is a defense in front).
+  - heading:
+      fr: "La boîte à outils et l'environnement de test"
+      en: "The toolbox and the test environment"
+    body:
+      fr: |
+        Nmap n'est pas seul. Selon le besoin, le pentester combine plusieurs outils :
+
+        | Outil | Rôle principal |
+        |---|---|
+        | **Nmap** | Scan de ports, services et OS — le couteau suisse |
+        | **Zenmap** | Interface graphique de Nmap |
+        | **Netcat** (`nc`) | Connexion manuelle à un port, test de bannière |
+        | **Masscan** | Scan massif d'adresses à très haute vitesse |
+        | **Hping3** | Paquets TCP/IP sur mesure, test de pare-feu |
+        | **Unicornscan** | Analyse réseau à grande échelle |
+
+        L'environnement de ce TP est **Metasploitable2** : une machine virtuelle volontairement vulnérable, créée par
+        **Rapid7** (la société derrière Metasploit), à installer dans un **réseau host-only** coupé d'Internet. Elle
+        expose de nombreux services anciens (FTP, Telnet, SSH, HTTP, MySQL…) — parfaits pour **apprendre à lire** un
+        résultat de scan sans jamais toucher à un vrai système. On peut aussi s'entraîner légalement sur
+        `scanme.nmap.org`, un hôte que le projet Nmap autorise explicitement à scanner, avec modération.
+      en: |
+        Nmap is not alone. Depending on the need, the pentester combines several tools:
+
+        | Tool | Main role |
+        |---|---|
+        | **Nmap** | Port, service and OS scanning — the Swiss army knife |
+        | **Zenmap** | Nmap's graphical interface |
+        | **Netcat** (`nc`) | Manual connection to a port, banner test |
+        | **Masscan** | Massive, very-high-speed address scanning |
+        | **Hping3** | Custom TCP/IP packets, firewall testing |
+        | **Unicornscan** | Large-scale network analysis |
+
+        This lab's environment is **Metasploitable2**: a deliberately vulnerable virtual machine, built by **Rapid7**
+        (the company behind Metasploit), to install in a **host-only network** cut off from the Internet. It exposes
+        many old services (FTP, Telnet, SSH, HTTP, MySQL…) — perfect to **learn to read** a scan result without ever
+        touching a real system. You can also practise legally on `scanme.nmap.org`, a host the Nmap project explicitly
+        allows you to scan, in moderation.
+  - heading:
+      fr: "Se défendre contre le scanning"
+      en: "Defending against scanning"
+    body:
+      fr: |
+        Un scan n'est **pas** invisible (le mythe du scan `-sS` « indétectable » est faux : un IDS voit très bien une
+        IP qui teste des centaines de ports en quelques secondes). Côté défense, on agit sur quatre leviers :
+
+        | Levier | Exemple | Effet |
+        |---|---|---|
+        | **Réduire la surface** | Fermer les ports inutiles, désactiver FTP/Telnet | Moins de portes à trouver |
+        | **Pare-feu « deny by default »** | `nftables`/UFW : tout fermé sauf l'indispensable | La plupart des ports répondent `filtered` |
+        | **Détecter** | IDS/IPS : Suricata, Snort, Wazuh | Alerte sur la signature d'un scan |
+        | **Ralentir / bannir** | Rate-limiting, Fail2Ban | L'IP qui scanne est bloquée |
+
+        Un **honeypot** (pot de miel) va plus loin : c'est un leurre, un faux service volontairement « intéressant »,
+        qui n'a aucune raison légitime d'être contacté. Toute connexion vers lui est, par définition, suspecte — c'est
+        un détecteur à très faible taux de faux positifs. La bonne posture défensive n'est jamais « empêcher le scan »
+        (impossible si le service est public) mais **réduire ce qui est exposé, puis détecter et répondre**.
+      en: |
+        A scan is **not** invisible (the myth of the "undetectable" `-sS` scan is false: an IDS clearly sees one IP
+        probing hundreds of ports in seconds). On defense, you act on four levers:
+
+        | Lever | Example | Effect |
+        |---|---|---|
+        | **Reduce the surface** | Close unused ports, disable FTP/Telnet | Fewer doors to find |
+        | **"Deny by default" firewall** | `nftables`/UFW: everything closed but the essentials | Most ports answer `filtered` |
+        | **Detect** | IDS/IPS: Suricata, Snort, Wazuh | Alert on a scan's signature |
+        | **Slow / ban** | Rate-limiting, Fail2Ban | The scanning IP gets blocked |
+
+        A **honeypot** goes further: it is a decoy, a fake deliberately "interesting" service that has no legitimate
+        reason to be contacted. Any connection to it is, by definition, suspicious — a detector with a very low
+        false-positive rate. The right defensive posture is never "prevent the scan" (impossible if the service is
+        public) but **reduce what is exposed, then detect and respond**.
+
+examples:
+  - title:
+      fr: "Scan de bout en bout sur votre Metasploitable2"
+      en: "End-to-end scan on your Metasploitable2"
+    file: scan-workflow.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # Only against YOUR OWN Metasploitable2 in the isolated host-only lab.
+      # Attacker (Kali) and target are on the same host-only network, e.g. 192.168.56.0/24.
+
+      # 1) Who is alive on the lab network? (ping sweep, no port scan)
+      sudo nmap -sn 192.168.56.0/24
+
+      # 2) Which TCP ports are open on the target? (SYN scan, all 65535 ports)
+      sudo nmap -sS -p- 192.168.56.101
+
+      # 3) Which services and versions? (the attacker's shopping list)
+      nmap -sV 192.168.56.101
+
+      # 4) Full aggressive scan: services + OS + NSE scripts + traceroute
+      sudo nmap -A 192.168.56.101
+    output: |
+      PORT     STATE SERVICE VERSION
+      21/tcp   open  ftp     vsftpd 2.3.4
+      22/tcp   open  ssh     OpenSSH 4.7p1 Debian 8ubuntu1
+      23/tcp   open  telnet  Linux telnetd
+      80/tcp   open  http    Apache httpd 2.2.8
+      3306/tcp open  mysql   MySQL 5.0.51a
+      OS details: Linux 2.6.9 - 2.6.33
+    note:
+      fr: "On va du plus large (qui est là ?) au plus précis (quelle version ?). Chaque service ancien affiché — `vsftpd 2.3.4`, `telnet` — est une piste pour l'attaquant et un **point à corriger** pour le défenseur. Jamais hors de votre labo."
+      en: "You go from the broadest (who is there?) to the most precise (which version?). Each old service shown — `vsftpd 2.3.4`, `telnet` — is a lead for the attacker and a **thing to fix** for the defender. Never outside your lab."
+
+  - title:
+      fr: "Recherche de failles connues avec les scripts NSE"
+      en: "Looking for known flaws with NSE scripts"
+    file: nse-vuln.sh
+    lang: bash
+    kind: neutral
+    code: |
+      # NSE = Nmap Scripting Engine. The "vuln" category checks for known CVEs.
+      # Run ONLY on your own lab target.
+      nmap --script=vuln -p 21,80 192.168.56.101
+    output: |
+      PORT   STATE SERVICE
+      21/tcp open  ftp
+      | ftp-vsftpd-backdoor:
+      |   VULNERABLE: vsFTPd version 2.3.4 backdoor (CVE-2011-2523)
+      80/tcp open  http
+      |_http-csrf: Couldn't find any CSRF vulnerabilities
+    note:
+      fr: "Les scripts NSE transforment Nmap en scanner de vulnérabilités léger : ici il repère la backdoor de `vsftpd 2.3.4` (CVE-2011-2523). Pour le défenseur, c'est la liste des services à mettre à jour ou supprimer en priorité."
+      en: "NSE scripts turn Nmap into a lightweight vulnerability scanner: here it spots the `vsftpd 2.3.4` backdoor (CVE-2011-2523). For the defender, it is the priority list of services to patch or remove."
+
+  - title:
+      fr: "Défense : détecter un scan de ports en Python"
+      en: "Defense: detecting a port scan in Python"
+    file: detect_portscan.py
+    lang: python
+    kind: secure
+    code: |
+      # Defensive tool: flag a source IP that touches many distinct ports fast (a scan signature).
+      # In production you'd read firewall/connection logs; here we embed sample events so it runs anywhere.
+      from collections import defaultdict
+
+      # (source_ip, destination_port) connection attempts, as a firewall log would record them.
+      EVENTS = [
+          ("203.0.113.7", 21), ("203.0.113.7", 22), ("203.0.113.7", 23),
+          ("203.0.113.7", 25), ("203.0.113.7", 80), ("203.0.113.7", 110),
+          ("203.0.113.7", 143), ("203.0.113.7", 443), ("203.0.113.7", 3306),
+          ("198.51.100.5", 443), ("198.51.100.5", 443),   # a normal client: one service
+      ]
+
+      PORT_THRESHOLD = 8  # more than 8 distinct ports from one IP -> likely a port scan
+
+      ports_by_ip = defaultdict(set)
+      for ip, port in EVENTS:
+          ports_by_ip[ip].add(port)
+
+      for ip, ports in sorted(ports_by_ip.items(), key=lambda kv: -len(kv[1])):
+          verdict = "SCAN -> block" if len(ports) > PORT_THRESHOLD else "normal"
+          print(f"{ip:16} {len(ports):2} distinct ports -> {verdict}")
+    output: |
+      203.0.113.7       9 distinct ports -> SCAN -> block
+      198.51.100.5      1 distinct ports -> normal
+    note:
+      fr: "C'est la logique d'un IDS : une seule IP qui frappe beaucoup de ports différents en peu de temps = scan. Appuyez sur **Exécuter** : `203.0.113.7` dépasse le seuil et serait bloquée, tandis qu'un vrai client (un seul service) passe pour normal."
+      en: "This is an IDS's logic: a single IP hitting many different ports in a short time = a scan. Press **Run**: `203.0.113.7` crosses the threshold and would be blocked, while a real client (one service) looks normal."
+
+  - title:
+      fr: "Sécurisé : réduire la surface avec un pare-feu deny-by-default"
+      en: "Secure: reduce the surface with a deny-by-default firewall"
+    file: nftables.sh
+    lang: bash
+    kind: secure
+    code: |
+      #!/usr/bin/env bash
+      # A deny-by-default firewall: most ports answer "filtered", disabled services vanish.
+      set -euo pipefail
+
+      # Start from a clean, drop-everything policy, then allow only what is needed.
+      nft flush ruleset
+      nft add table inet filter
+      nft add chain inet filter input '{ type filter hook input priority 0 ; policy drop ; }'
+
+      nft add rule inet filter input ct state established,related accept
+      nft add rule inet filter input iif lo accept
+      # Allow SSH only from the admin subnet (not the whole world):
+      nft add rule inet filter input ip saddr 192.168.56.0/24 tcp dport 22 accept
+
+      # Everything else is dropped -> a scan sees almost nothing, and gets logged:
+      nft add rule inet filter input limit rate 5/minute log prefix "nft-drop-scan "
+    note:
+      fr: "Avec une politique `drop` par défaut, l'attaquant ne voit plus une liste de services : la plupart des ports répondent `filtered`. On n'ouvre que le strict nécessaire (ici SSH depuis le sous-réseau d'admin) et on **journalise** les paquets rejetés pour alimenter la détection."
+      en: "With a default `drop` policy, the attacker no longer sees a list of services: most ports answer `filtered`. You open only the strict minimum (here SSH from the admin subnet) and **log** dropped packets to feed detection."
+
+mistake:
+  fr: |
+    **Scanner sans autorisation, et croire qu'un scan est discret.** Deux erreurs. D'abord, lancer Nmap sur une IP ou
+    une plage qui n'est pas la vôtre — « juste pour tester », ou pire « au hasard » — est illégal et peut déclencher
+    une plainte ou un blocage par le fournisseur ; on ne scanne que son propre labo, `scanme.nmap.org`, ou une cible
+    sous mandat écrit. Ensuite, côté défense, se reposer sur l'idée qu'un scan `-sS` serait « indétectable » : un IDS
+    (Suricata, Snort, Wazuh) repère immédiatement une IP qui teste des centaines de ports en quelques secondes. La
+    vraie protection n'est pas d'espérer passer inaperçu, mais de **réduire la surface exposée, détecter et répondre**.
+  en: |
+    **Scanning without authorization, and believing a scan is stealthy.** Two mistakes. First, running Nmap on an IP or
+    range that is not yours — "just to test", or worse "at random" — is illegal and can trigger a complaint or a block
+    by the provider; you only scan your own lab, `scanme.nmap.org`, or a target under a written mandate. Second, on
+    defense, relying on the idea that a `-sS` scan is "undetectable": an IDS (Suricata, Snort, Wazuh) immediately spots
+    an IP probing hundreds of ports in seconds. Real protection is not hoping to go unnoticed, but **reducing the
+    exposed surface, detecting and responding**.
+
+bestPractice:
+  fr: |
+    - **Autorisation d'abord** : uniquement votre labo isolé, `scanme.nmap.org`, ou une cible sous mandat écrit. Jamais de plage « au hasard ».
+    - **Du large au précis** : `-sn` (hôtes) → `-sS -p-` (ports) → `-sV`/`-O` (services, OS) → `--script` (failles).
+    - **Réduire la surface** : fermer les ports inutiles, désactiver FTP/Telnet, pare-feu « deny by default ».
+    - **Détecter** : IDS/IPS (Suricata, Snort, Wazuh) et journalisation des paquets rejetés.
+    - **Ralentir/bannir** : rate-limiting et Fail2Ban contre les scans répétés.
+    - **Piéger** : un honeypot comme détecteur à faible taux de faux positifs.
+  en: |
+    - **Authorization first**: only your isolated lab, `scanme.nmap.org`, or a target under a written mandate. Never a "random" range.
+    - **Broad to precise**: `-sn` (hosts) → `-sS -p-` (ports) → `-sV`/`-O` (services, OS) → `--script` (flaws).
+    - **Reduce the surface**: close unused ports, disable FTP/Telnet, "deny by default" firewall.
+    - **Detect**: IDS/IPS (Suricata, Snort, Wazuh) and logging of dropped packets.
+    - **Slow/ban**: rate-limiting and Fail2Ban against repeated scans.
+    - **Trap**: a honeypot as a low-false-positive detector.
+
+exercise:
+  statement:
+    fr: |
+      Vous auditez **votre propre** Metasploitable2 (réseau isolé, autorisé). Vous découvrez les ports 21, 23 et 3306
+      ouverts avec des services anciens.
+
+      1. Donnez la suite de commandes Nmap pour aller de la découverte d'hôtes jusqu'au scan agressif.
+      2. Citez **deux** mesures pour réduire la surface exposée côté serveur.
+      3. En une phrase : comment un IDS détecte-t-il ce scan ?
+    en: |
+      You audit **your own** Metasploitable2 (isolated, authorised network). You find ports 21, 23 and 3306 open with
+      old services.
+
+      1. Give the Nmap command sequence from host discovery to an aggressive scan.
+      2. Name **two** measures to reduce the exposed surface on the server side.
+      3. In one sentence: how does an IDS detect this scan?
+  solution:
+    file: solution.txt
+    lang: text
+    code: |
+      # 1) Nmap sequence, broad to precise (against YOUR OWN lab target only)
+      sudo nmap -sn 192.168.56.0/24          # host discovery
+      sudo nmap -sS -p- 192.168.56.101       # all TCP ports
+      nmap -sV 192.168.56.101                # service versions
+      sudo nmap -A 192.168.56.101            # services + OS + NSE + traceroute
+
+      # 2) Two surface-reduction measures (any two):
+      #    - Disable/remove old services (FTP vsftpd, Telnet) -> use SFTP/SSH instead.
+      #    - Deny-by-default firewall: close every port except the few required.
+      #    - Bind MySQL (3306) to localhost only, never expose the DB to the network.
+
+      # 3) IDS detection (one sentence):
+      #    A single source IP touching many distinct ports in a short window matches a
+      #    port-scan signature, so the IDS raises an alert (and can trigger a ban).
+    note:
+      fr: "La séquence va du large (`-sn`) au précis (`-A`). On réduit la surface en supprimant les vieux services et avec un pare-feu deny-by-default ; l'IDS repère le scan par sa signature : beaucoup de ports distincts depuis une seule IP en peu de temps."
+      en: "The sequence goes from broad (`-sn`) to precise (`-A`). You reduce the surface by removing old services and with a deny-by-default firewall; the IDS spots the scan by its signature: many distinct ports from one IP in a short time."
+
+quiz:
+  - q:
+      fr: "Quelle commande Nmap sert à découvrir les hôtes vivants sans scanner leurs ports ?"
+      en: "Which Nmap command discovers live hosts without scanning their ports?"
+    options:
+      fr:
+        - "`nmap -sn 192.168.56.0/24`"
+        - "`nmap -sV 192.168.56.101`"
+        - "`nmap -O 192.168.56.101`"
+        - "`nmap --script=vuln 192.168.56.101`"
+      en:
+        - "`nmap -sn 192.168.56.0/24`"
+        - "`nmap -sV 192.168.56.101`"
+        - "`nmap -O 192.168.56.101`"
+        - "`nmap --script=vuln 192.168.56.101`"
+    answer: 0
+    why:
+      fr: "`-sn` est le *ping sweep* : il liste les machines qui répondent, sans ouvrir de scan de ports. C'est la première étape, la plus large, d'un scan réseau."
+      en: "`-sn` is the *ping sweep*: it lists machines that answer, without opening a port scan. It is the first, broadest step of a network scan."
+  - q:
+      fr: "Que signifie un port à l'état `filtered` dans un résultat Nmap ?"
+      en: "What does a port in the `filtered` state mean in an Nmap result?"
+    options:
+      fr:
+        - "Un service écoute et répond normalement"
+        - "Un pare-feu jette les paquets : il y a une défense devant"
+        - "Le port a été supprimé du système"
+        - "Nmap a planté sur ce port"
+      en:
+        - "A service listens and answers normally"
+        - "A firewall drops the packets: there is a defense in front"
+        - "The port has been removed from the system"
+        - "Nmap crashed on that port"
+    answer: 1
+    why:
+      fr: "`filtered` signifie que Nmap n'obtient pas de réponse claire : un pare-feu jette probablement les paquets. C'est en soi une information — il y a une protection en place."
+      en: "`filtered` means Nmap gets no clear answer: a firewall is probably dropping the packets. That is itself information — there is a protection in place."
+  - q:
+      fr: "Sur quelles cibles peut-on légalement s'entraîner à scanner ?"
+      en: "Which targets may you legally practise scanning on?"
+    options:
+      fr:
+        - "N'importe quelle IP publique, si on ne modifie rien"
+        - "Une plage choisie au hasard sur Internet"
+        - "Son propre labo isolé, `scanme.nmap.org`, ou une cible sous mandat écrit"
+        - "Le site de son employeur, sans prévenir"
+      en:
+        - "Any public IP, as long as you change nothing"
+        - "A range picked at random on the Internet"
+        - "Your own isolated lab, `scanme.nmap.org`, or a target under a written mandate"
+        - "Your employer's site, without telling anyone"
+    answer: 2
+    why:
+      fr: "On ne scanne que ce qu'on possède ou ce qu'on est explicitement autorisé à tester : son labo, l'hôte d'entraînement `scanme.nmap.org`, ou une cible sous mandat écrit. Tout le reste est illégal."
+      en: "You only scan what you own or are explicitly allowed to test: your lab, the training host `scanme.nmap.org`, or a target under a written mandate. Everything else is illegal."
+  - q:
+      fr: "Comment un IDS détecte-t-il un scan de ports ?"
+      en: "How does an IDS detect a port scan?"
+    options:
+      fr:
+        - "Il ne peut pas : un scan `-sS` est indétectable"
+        - "Il repère une IP qui teste beaucoup de ports distincts en peu de temps"
+        - "Il lit le mot de passe de l'attaquant"
+        - "Il désactive Nmap à distance"
+      en:
+        - "It cannot: a `-sS` scan is undetectable"
+        - "It spots an IP probing many distinct ports in a short time"
+        - "It reads the attacker's password"
+        - "It disables Nmap remotely"
+    answer: 1
+    why:
+      fr: "La signature d'un scan est une seule IP qui frappe de nombreux ports différents très vite. L'idée que `-sS` serait « indétectable » est un mythe : c'est exactement ce que repère le script Python de détection de ce TP."
+      en: "A scan's signature is a single IP hitting many different ports very fast. The idea that `-sS` is \"undetectable\" is a myth: it is exactly what this lab's Python detection script spots."
+  - q:
+      fr: "À quoi sert un honeypot (pot de miel) ?"
+      en: "What is a honeypot for?"
+    options:
+      fr:
+        - "À accélérer le réseau"
+        - "À chiffrer les mots de passe"
+        - "À remplacer le pare-feu"
+        - "C'est un leurre : toute connexion vers lui est suspecte, donc un bon détecteur"
+      en:
+        - "To speed up the network"
+        - "To encrypt passwords"
+        - "To replace the firewall"
+        - "It is a decoy: any connection to it is suspicious, so a good detector"
+    answer: 3
+    why:
+      fr: "Un honeypot est un faux service sans usage légitime : personne n'a de raison de le contacter, donc toute connexion est suspecte. C'est un détecteur à très faible taux de faux positifs — il complète le pare-feu, il ne le remplace pas."
+      en: "A honeypot is a fake service with no legitimate use: nobody has a reason to contact it, so any connection is suspicious. It is a very-low-false-positive detector — it complements the firewall, it does not replace it."

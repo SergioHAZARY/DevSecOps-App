@@ -1303,6 +1303,7 @@ export const modules: Module[] = [
           l("host-firewall-egress", "TP : pare-feu local iptables (entrée, sortie, anti-scan)", "Lab: iptables host firewall (ingress, egress, anti-scan)"),
           l("mitm-http-injection", "TP : Man-in-the-Middle et injection HTTP (pourquoi HTTPS protège)", "Lab: Man-in-the-Middle and HTTP injection (why HTTPS protects)"),
           l("badusb-hid-injection", "TP : BadUSB et injection de frappes HID (attaque et défense)", "Lab: BadUSB and HID keystroke injection (attack and defense)"),
+          l("ssh-remote-takeover", "TP : prise de contrôle à distance via SSH (mot de passe faible, puis durcissement)", "Lab: remote takeover via SSH (weak password, then hardening)"),
         ],
       ),
       course(
@@ -1325,6 +1326,7 @@ export const modules: Module[] = [
           l("lab-whois-osint", "TP : analyse WHOIS et OSINT passif", "Lab: WHOIS analysis and passive OSINT"),
           l("lab-recon-ng-full", "TP : enquête complète avec Recon-ng", "Lab: a full investigation with Recon-ng"),
           l("lab-osint-company", "TP : profilage OSINT d'une organisation (passif, éthique)", "Lab: passive, ethical OSINT profiling of an organisation"),
+          l("lab-network-scanning", "TP : scan réseau de bout en bout (Nmap, Metasploitable) et défenses", "Lab: end-to-end network scanning (Nmap, Metasploitable) and defenses"),
         ],
       ),
       course(
